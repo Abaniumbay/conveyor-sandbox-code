@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { CommandBus } from "../../src/commands/bus";
 import { runCli } from "../../src/cli/main";
+import type { ConveyorConfig } from "../../src/config/load";
 import type { ControlSources } from "../../src/app/control-sources";
 import { createControlHandler, serveControlSocket, status } from "../../src/control/server";
 import { createOperatorMcpHandler, OPERATOR_MCP_PATH } from "../../src/operator-mcp/server";
@@ -28,13 +29,27 @@ async function world() {
   const base = await workerWorld(cleanups);
   const { store, coordinator } = base;
   const running: Array<{ issueId: string; repositoryId: string; stageId: string }> = [];
-  const sources = {
-    config: { settings: { artifacts: "a", runners: 2 }, hash: "h" },
+  const unused = (): never => { throw new Error("not used by status"); };
+  const sources: ControlSources = {
+    config: { settings: { artifacts: "a", runners: 2 }, hash: "h" } as ConveyorConfig,
     store,
     commands: new CommandBus(store.events()),
-    isReady: () => true, startupStatus: () => ({ state: "ready" }), draining: () => false, githubOutage: () => null, itemNow: () => null,
+    isReady: () => true,
+    startupStatus: () => ({ state: "ready" }),
+    draining: () => null,
+    githubOutage: () => null,
     activeWork: () => ({ items: running, steering: 0 }),
-  } as unknown as ControlSources;
+    githubCallReport: unused,
+    itemNow: () => null,
+    waitingReason: () => null,
+    hasRunningAgent: () => false,
+    canResumeRollupParent: () => false,
+    canRetryIssue: () => false,
+    retryTargetStage: () => null,
+    createIssue: unused,
+    drain: unused,
+    resumeAdmission: () => false,
+  };
   store.upsertRepository({ id: "app", configName: "app", source: "github", address: "owner/app", folder: home, configHash: "h" });
   const worker = (name: string) => {
     const token = newEnrollmentToken();
