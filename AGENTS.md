@@ -342,3 +342,10 @@ a service mutation directly.
 5. A change to documented behaviour updates `docs/` and, where it describes it, `SPEC.md`.
 6. No hostname, login, private repository address, machine path or secret anywhere in the diff.
 7. Never change `version` in `package.json`; releases are cut by maintainers.
+
+## Code navigation with Serena
+
+Serena's symbol tools (`find_symbol`, `get_symbols_overview`, `find_referencing_symbols`, `find_declaration`,
+`find_implementations`) are available in agent runs. Use them for TypeScript code: `get_symbols_overview` before
+reading a large file, `find_symbol` with its body for one function or method, `find_referencing_symbols` for its
+callers. Use text search for strings, configuration, Markdown and test names.
