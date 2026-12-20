@@ -1681,6 +1681,7 @@ function Workers({ model }: { model: DashboardViewModel }) {
   return (
     <section class="worker-list" aria-label="Workers">
       <h2>Workers</h2>
+      {model.workerCapacity && model.workers.length > 0 && <p class="worker-capacity">{`${model.workerCapacity.connectedWorkers} of ${model.workerCapacity.totalWorkers} workers connected · ${model.workerCapacity.slotsInUse} of ${model.workerCapacity.slots} slots in use`}</p>}
       {model.workers.length === 0 ? <p>No worker has joined.</p> : <ul>{model.workers.map((worker) => (
         <li key={worker.id}>
           <strong>{worker.name}</strong>{" "}

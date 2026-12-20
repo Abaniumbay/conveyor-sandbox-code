@@ -110,6 +110,23 @@ describe("normalizeDashboard", () => {
   });
 });
 
+describe("worker capacity", () => {
+  const capacity = { connectedWorkers: 2, totalWorkers: 3, slots: 5, slotsInUse: 3 };
+
+  test("is carried into the system snapshot and a change of it is one system patch", () => {
+    const before = normalizeDashboard(board({ workers: [], workerCapacity: capacity }));
+    expect(before.system.workerCapacity).toEqual(capacity);
+    const after = normalizeDashboard(board({ workers: [], workerCapacity: { ...capacity, slotsInUse: 4 } }));
+    expect(diffDashboard(before, after)).toEqual([{ entity: "system", id: "system", op: "upsert", data: { workerCapacity: { ...capacity, slotsInUse: 4 } } }]);
+  });
+
+  test("is absent from the snapshot without a workers endpoint", () => {
+    const { system } = normalizeDashboard(board());
+    expect(Object.hasOwn(system, "workerCapacity")).toBe(false);
+    expect(Object.hasOwn(system, "workers")).toBe(false);
+  });
+});
+
 describe("diffDashboard", () => {
   test("a first build sends every entity in full", () => {
     const model = normalizeDashboard(board());

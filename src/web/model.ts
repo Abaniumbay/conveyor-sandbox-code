@@ -15,6 +15,7 @@ import type {
   RestrictedRepositoryDashboardSummary,
   StageActorViewModel,
   SystemStatusViewModel,
+  WorkerCapacityViewModel,
   WorkerViewModel,
 } from "./types";
 
@@ -53,6 +54,7 @@ export interface DashboardSystem {
   totalUsage: string;
   harnessUsage: readonly HarnessQuotaViewModel[];
   workers?: readonly WorkerViewModel[];
+  workerCapacity?: WorkerCapacityViewModel;
   draining: DashboardViewModel["draining"];
   activeWork: { runnerCount: number; runnerCapacity: number; runs: readonly ActiveRunViewModel[] };
   /** All finished items; the snapshot carries only the most recent of them. */
@@ -181,6 +183,7 @@ export function normalizeDashboard(board: DashboardViewModel, facts: { conversat
       totalUsage: board.totalUsage,
       harnessUsage: board.harnessUsage,
       ...(board.workers ? { workers: board.workers } : {}),
+      ...(board.workerCapacity ? { workerCapacity: board.workerCapacity } : {}),
       draining: board.draining,
       activeWork: board.activeWork,
       doneTotal: board.done.totalIssues,

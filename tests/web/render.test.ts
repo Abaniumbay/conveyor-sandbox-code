@@ -2251,4 +2251,56 @@ describe("parent details", () => {
     expect(html).not.toContain("<b>x</b>");
     expect(renderDashboard({ ...dashboard, workers: [] })).toContain("No worker has joined.");
   });
+
+  describe("worker capacity line", () => {
+    const worker = { id: "w1", presence: "connected" as const, since: "2026-12-20T10:00:00Z", architecture: "arm64", slots: 2, accepts: true, drained: false, jobs: [] };
+    const three = [{ ...worker, name: "pi" }, { ...worker, id: "w2", name: "b" }, { ...worker, id: "w3", name: "c", presence: "lost" as const }];
+    const line = "2 of 3 workers connected · 3 of 5 slots in use";
+    const html = renderDashboard({ ...dashboard, workers: three, workerCapacity: { connectedWorkers: 2, totalWorkers: 3, slots: 5, slotsInUse: 3 } });
+
+    test("is one text line from the summary between the heading and the list", () => {
+      expect(html.split(line)).toHaveLength(2);
+      expect(html.indexOf("<h2>Workers</h2>")).toBeLessThan(html.indexOf(line));
+      expect(html.indexOf(line)).toBeLessThan(html.indexOf("<strong>pi</strong>"));
+      expect(html).toMatch(/<section class="worker-list"[^>]*>(?:(?!<\/section>).)*worker-capacity/s);
+    });
+
+    test("shows zero values when no worker is connected", () => {
+      const zero = renderDashboard({ ...dashboard, workers: [{ ...worker, name: "gone", presence: "lost" as const }], workerCapacity: { connectedWorkers: 0, totalWorkers: 1, slots: 0, slotsInUse: 0 } });
+      expect(zero).toContain("0 of 1 workers connected · 0 of 0 slots in use");
+      expect(zero).not.toContain("No worker has joined.");
+    });
+
+    test("is replaced by the empty text when no worker has joined", () => {
+      for (const model of [{ ...dashboard, workers: [] }, { ...dashboard, workers: [], workerCapacity: { connectedWorkers: 0, totalWorkers: 0, slots: 0, slotsInUse: 0 } }]) {
+        const empty = renderDashboard(model);
+        expect(empty.split("No worker has joined.")).toHaveLength(2);
+        for (const text of ["workers connected", "slots in use", "class=\"worker-capacity\""]) expect(empty).not.toContain(text);
+      }
+    });
+
+    test("shows nothing about workers without a workers endpoint", () => {
+      const none = renderDashboard(dashboard);
+      for (const text of ["<h2>Workers</h2>", "No worker has joined.", "workers connected", "slots in use", "class=\"worker-capacity\""]) expect(none).not.toContain(text);
+    });
+
+    test("is a plain paragraph of text without inline width", () => {
+      const element = /<p class="worker-capacity">[^<]*<\/p>/.exec(html)?.[0];
+      expect(element).toBe(`<p class="worker-capacity">${line}</p>`);
+    });
+
+    test("is styled with theme tokens only and no fixed width", () => {
+      const rules = [...dashboardCss.matchAll(/([^{}]*\.worker-capacity[^{}]*)\{([^}]*)\}/g)];
+      expect(rules.length).toBeGreaterThan(0);
+      const darkTokens = dashboardCss.slice(dashboardCss.indexOf(':root[data-theme="dark"]'));
+      for (const [, , body] of rules) {
+        expect(body).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|nowrap/i);
+        expect(body).not.toMatch(/(?:^|;)\s*(?:min-|max-)?width\s*:/);
+        for (const [, token] of body!.matchAll(/var\((--[a-z-]+)\)/g)) {
+          expect(dashboardCss.slice(0, dashboardCss.indexOf(":root[data-theme"))).toContain(`${token}:`);
+          expect(darkTokens).toContain(`${token}:`);
+        }
+      }
+    });
+  });
 });

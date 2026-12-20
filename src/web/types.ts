@@ -502,6 +502,8 @@ export interface DashboardViewModel {
   harnessUsage: readonly HarnessQuotaViewModel[];
   /** The machines that joined as workers; absent without a worker endpoint. */
   workers?: readonly WorkerViewModel[];
+  /** How many workers are connected and how many slots are in use; present with `workers`. */
+  workerCapacity?: WorkerCapacityViewModel;
   /** Admission is paused while this service drains; null when it admits new work. */
   draining: {
     reason: string;
@@ -548,6 +550,14 @@ export interface DashboardViewModel {
   build?: { version: string; commit: string; builtAt: string | null; runtime: string };
   /** Whether the shown view's own data is still loading or could not be loaded, in the browser. */
   viewStatus?: "loading" | "failed";
+}
+
+/** Workers with presence connected or draining count as connected; so do their slots and running jobs. */
+export interface WorkerCapacityViewModel {
+  connectedWorkers: number;
+  totalWorkers: number;
+  slots: number;
+  slotsInUse: number;
 }
 
 export interface WorkerViewModel {
