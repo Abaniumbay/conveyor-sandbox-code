@@ -2955,6 +2955,74 @@ describe("ConveyorService dashboard", () => {
     expect(byNumber.needsYou).toEqual(all.needsYou);
     store.close();
   });
+
+  describe("worker capacity", () => {
+    const facts = (slots: number) => ({ protocol: 2, version: "1.0.0", architecture: "arm64" as const, slots, engine: null, harnesses: {} });
+    const workersConfig = (machines: Record<string, unknown> = {}) => ({ listen: "127.0.0.1:0", url: "wss://workers.example.com/worker", heartbeatMs: 15_000, leaseMs: 300_000, machines });
+
+    async function setup(names: string[], withConfig: boolean, machines: Record<string, unknown> = {}) {
+      const root = await mkdtemp(path.join(tmpdir(), "conveyor-dashboard-capacity-"));
+      temporaryDirectories.push(root);
+      const config = dashboardResumeConfig(root);
+      const store = await ConveyorStore.open(config.settings.database);
+      store.upsertRepository({ id: "repo", configName: "repo", source: "github", address: "owner/my-app", folder: root, configHash: config.hash });
+      for (const n of [31, 32, 33, 34]) {
+        store.upsertIssue({ id: `github:owner/my-app#${n}`, repositoryId: "repo", sourceNumber: n, sourceUrl: `https://github.com/owner/my-app/issues/${n}`, title: `Job ${n}`, body: "", sourceState: "open", labels: ["conveyor"], sourceUpdatedAt: "2026-12-20T00:00:00Z" });
+        store.setIssueProjection(`github:owner/my-app#${n}`, { stage: "refinement", state: "active", warning: null });
+      }
+      const service = new ConveyorService(config, store, {} as never);
+      const workers = store.workers();
+      for (const name of names) {
+        workers.createEnrollment(name, `hash-${name}`, new Date(Date.now() + 60_000).toISOString());
+        workers.join(`hash-${name}`, `key-${name}`);
+      }
+      if (withConfig) Object.assign(config, { workers: workersConfig(machines) });
+      const id = (name: string) => workers.list().find((worker) => worker.name === name)!.id;
+      const lease = (name: string, n: number) => workers.grantLease(id(name), `job-${n}`, { repositoryId: "repo", itemId: `github:owner/my-app#${n}`, stageId: "verify", stepId: "check" })!;
+      return { store, service, workers, id, lease };
+    }
+
+    test("counts connected and draining workers out of all listed ones, and their slots and jobs", async () => {
+      const { store, service, workers, id, lease } = await setup(["pi", "drain", "gone", "idle"], true, { pi: { repositories: ["repo"], publicRepositories: false, labels: [], slots: 2 } });
+      workers.setPresence(id("pi"), "connected", facts(4));
+      workers.setPresence(id("drain"), "draining", facts(3));
+      workers.setPresence(id("gone"), "connected", facts(8));
+      lease("pi", 31); lease("drain", 32); lease("drain", 33); lease("gone", 34);
+      workers.setPresence(id("gone"), "lost");
+      const view = dashboardViews(service).dashboard("csrf");
+      expect(view.workerCapacity).toEqual({ connectedWorkers: 2, totalWorkers: 4, slots: 5, slotsInUse: 3 });
+      const counted = view.workers!.filter(({ presence }) => presence !== "lost");
+      expect(view.workerCapacity!.slots).toBe(counted.reduce((sum, { slots }) => sum + (slots ?? 0), 0));
+      store.close();
+    });
+
+    test("never counts lost or never-connected workers, and a drained flag does not change presence", async () => {
+      const lost = await setup(["gone", "idle"], true);
+      lost.workers.setPresence(lost.id("gone"), "connected", facts(6));
+      lost.lease("gone", 31);
+      lost.workers.setPresence(lost.id("gone"), "lost");
+      expect(dashboardViews(lost.service).dashboard("csrf").workerCapacity).toEqual({ connectedWorkers: 0, totalWorkers: 2, slots: 0, slotsInUse: 0 });
+      lost.store.close();
+      const drained = await setup(["pi"], true);
+      drained.workers.setPresence(drained.id("pi"), "connected", facts(2));
+      drained.workers.setDrained(drained.id("pi"), true);
+      expect(dashboardViews(drained.service).dashboard("csrf").workerCapacity).toMatchObject({ connectedWorkers: 1, totalWorkers: 1 });
+      drained.store.close();
+    });
+
+    test("is zero without a joined worker and absent without a workers endpoint", async () => {
+      const empty = await setup([], true);
+      const view = dashboardViews(empty.service).dashboard("csrf");
+      expect(view.workers).toEqual([]);
+      expect(view.workerCapacity).toEqual({ connectedWorkers: 0, totalWorkers: 0, slots: 0, slotsInUse: 0 });
+      empty.store.close();
+      const absent = await setup(["pi"], false);
+      const result = dashboardViews(absent.service).dashboard("csrf");
+      expect(Object.hasOwn(result, "workers")).toBe(false);
+      expect(Object.hasOwn(result, "workerCapacity")).toBe(false);
+      absent.store.close();
+    });
+  });
 });
 
 describe("board column order", () => {

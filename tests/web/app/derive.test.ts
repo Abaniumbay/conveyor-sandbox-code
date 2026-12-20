@@ -256,3 +256,14 @@ test("names the steps of one item that run on workers now", () => {
   ] };
   expect(runningWorkerJobs(live, item(1))).toEqual(["mine", "also-mine"]);
 });
+
+test("carries the worker capacity summary only with a workers endpoint", () => {
+  const live = model([item(1)]);
+  const selection = boardSelectionFromUrl(new URL("https://conveyor.example.com/"));
+  const without = boardViewModel({ model: live, account, csrfToken: "token", selection });
+  expect(Object.hasOwn(without, "workerCapacity")).toBe(false);
+  expect(Object.hasOwn(without, "workers")).toBe(false);
+  const workerCapacity = { connectedWorkers: 2, totalWorkers: 3, slots: 5, slotsInUse: 3 };
+  live.system = { ...live.system, workers: [], workerCapacity };
+  expect(boardViewModel({ model: live, account, csrfToken: "token", selection }).workerCapacity).toEqual(workerCapacity);
+});

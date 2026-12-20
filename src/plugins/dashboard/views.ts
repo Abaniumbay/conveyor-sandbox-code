@@ -18,7 +18,7 @@ import { summarizeTodos, type TodoItem } from "../../db/todos";
 import { testPlanOf } from "../../source/managed-sections";
 import { questionConfigurationError, questionOptions } from "../../questions";
 import { displayName, formatDuration, formatUsage } from "../../web/format";
-import type { DashboardPageSelection, DashboardViewModel, GraphNodeViewModel, GraphRelationshipViewModel, IndicatorViewModel, IssueActivityViewModel, IssueCardViewModel, IssueConversationViewModel, IssueJourneyViewModel, IssueRelationViewModel, IssueRunEventsViewModel, IssueStageBadgeViewModel, IssueTestPlanViewModel, IssueTodosViewModel, IssueTone, QuestionViewModel, RecentActivityEventViewModel, RecentActivityType, RecentActivityViewModel, StageActorViewModel, StageColumnViewModel, SteeringViewModel, SystemStatusViewModel, WorkerViewModel } from "../../web/types";
+import type { DashboardPageSelection, DashboardViewModel, GraphNodeViewModel, GraphRelationshipViewModel, IndicatorViewModel, IssueActivityViewModel, IssueCardViewModel, IssueConversationViewModel, IssueJourneyViewModel, IssueRelationViewModel, IssueRunEventsViewModel, IssueStageBadgeViewModel, IssueTestPlanViewModel, IssueTodosViewModel, IssueTone, QuestionViewModel, RecentActivityEventViewModel, RecentActivityType, RecentActivityViewModel, StageActorViewModel, StageColumnViewModel, SteeringViewModel, SystemStatusViewModel, WorkerCapacityViewModel, WorkerViewModel } from "../../web/types";
 import { slotsOf } from "../../worker/selection";
 import { collectSystemStatus } from "./system-status";
 
@@ -102,6 +102,21 @@ export class DashboardViews {
           : [])),
       };
     });
+  }
+
+  /** The listed workers and how much of their capacity is there and in use; only connected and draining workers count. */
+  #workerSystem(): { workers: WorkerViewModel[]; workerCapacity: WorkerCapacityViewModel } {
+    const workers = this.#workers();
+    const present = workers.filter(({ presence }) => presence !== "lost");
+    return {
+      workers,
+      workerCapacity: {
+        connectedWorkers: present.length,
+        totalWorkers: workers.length,
+        slots: present.reduce((sum, { slots }) => sum + (slots ?? 0), 0),
+        slotsInUse: present.reduce((sum, { jobs }) => sum + jobs.length, 0),
+      },
+    };
   }
 
   /** Matches the event stream revision to displayed repository facts, excluding volatile report timestamps. */
@@ -679,7 +694,7 @@ export class DashboardViews {
       project: `${Object.keys(this.#config.repositories).length} repositories${degradedRepositories > 0 ? ` · ${degradedRepositories} degraded` : ""}`,
       totalUsage: formatUsage(total) ?? "0 runs",
       harnessUsage,
-      ...(this.#config.workers ? { workers: this.#workers() } : {}),
+      ...(this.#config.workers ? this.#workerSystem() : {}),
       draining: drain
         ? {
           reason: drain.reason,

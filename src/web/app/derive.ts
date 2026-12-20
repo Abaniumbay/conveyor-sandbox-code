@@ -216,6 +216,7 @@ export function boardViewModel(input: {
     totalUsage: model.system.totalUsage,
     harnessUsage: model.system.harnessUsage,
     ...(model.system.workers ? { workers: model.system.workers } : {}),
+    ...(model.system.workerCapacity ? { workerCapacity: model.system.workerCapacity } : {}),
     draining: model.system.draining,
     updatedAt: model.system.updatedAt,
     revision: "",
