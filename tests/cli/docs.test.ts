@@ -12,9 +12,10 @@ describe("docs/cli.md", () => {
 
   test("documents every visible command and the exit codes", () => {
     const text = renderCliDocs();
-    for (const command of ["init", "doctor", "config migrate", "service install", "item retry", "questions answer", "upgrade", "rollback", "logs", "diagnostics export"]) {
+    for (const command of ["init", "doctor", "config migrate", "service install", "item retry", "questions answer", "upgrade", "rollback", "logs", "diagnostics export", "worker show"]) {
       expect(text).toContain(`### \`conveyor ${command}`);
     }
+    expect(text).toMatch(/### `conveyor worker show <name>`[^#]*--limit <n>/);
     expect(text).not.toContain("check-config");
     expect(text).toContain("| 5 | The service refused the request");
   });

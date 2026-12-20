@@ -475,7 +475,7 @@ test("a configured manual approval recorded before the upgrade stays valid for i
   store.close();
 
   store = await ConveyorStore.open(w.config.settings.database);
-  expect(store.schemaVersion()).toBe(55);
+  expect(store.schemaVersion()).toBe(56);
   expect(store.manualGates().getApproval("issue", "review", "ciGate", epoch, 1)).toEqual(receipt);
   expect(store.manualGates().getApproval("issue", "review", "ciGate", epoch, 2)).toBeNull();
   expect(store.manualGates().getApproval("issue", "review", "ciGate", epoch + 1, 1)).toBeNull();
@@ -486,7 +486,7 @@ test("a configured manual approval recorded before the upgrade stays valid for i
   await upgraded.service.close();
 
   store = await ConveyorStore.open(w.config.settings.database);
-  expect(store.schemaVersion()).toBe(55);
+  expect(store.schemaVersion()).toBe(56);
   expect(store.manualGates().getApproval("issue", "review", "ciGate", epoch, 1)).toEqual(receipt);
   store.close();
 });

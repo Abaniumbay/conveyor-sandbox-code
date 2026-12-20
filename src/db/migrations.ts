@@ -1262,4 +1262,11 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE workers ADD COLUMN drained_at TEXT;
     `,
   },
+  {
+    version: 56,
+    sql: `
+      -- A worker's step history is read newest first; without this it scans every lease ever granted.
+      CREATE INDEX worker_leases_history ON worker_leases(worker_id, granted_at);
+    `,
+  },
 ];
