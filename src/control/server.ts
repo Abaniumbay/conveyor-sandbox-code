@@ -333,6 +333,21 @@ export function createControlHandler(sources: ControlSources, info: ControlInfo,
       if (route === "GET /v1/workers") {
         return json(sources.store.workers().list().map(({ publicKey: _key, revokedAt: _revoked, ...worker }) => ({ ...worker, jobs: sources.store.workers().activeLeases(worker.id).map(({ origin, grantedAt }) => ({ ...origin, since: grantedAt })) })));
       }
+      const shown = /^GET \/v1\/workers\/([^/]+)$/.exec(route);
+      if (shown) {
+        const name = decodeURIComponent(shown[1]!);
+        const limitText = url.searchParams.get("limit") ?? "20";
+        const limit = Number(limitText);
+        if (!/^\d+$/.test(limitText) || limit < 1 || limit > 200) throw new ControlError("--limit must be a whole number from 1 to 200", 400);
+        const workers = sources.store.workers();
+        const known = workers.list();
+        const found = known.find((candidate) => candidate.name === name);
+        if (!found) throw new ControlError(`no worker is named ${name}; ${known.length === 0 ? "no worker has joined" : `the known workers are ${known.map((candidate) => candidate.name).join(", ")}`}`, 400);
+        const { publicKey: _key, revokedAt: _revoked, ...header } = found;
+        const jobs = workers.activeLeases(found.id).map(({ origin, grantedAt }) => ({ ...origin, since: grantedAt }));
+        const steps = workers.workerSteps(found.id, limit).map((step) => ({ ...step, durationMs: step.endedAt === null ? null : Date.parse(step.endedAt) - Date.parse(step.startedAt) }));
+        return json({ ...header, jobs, steps });
+      }
       if (route === "POST /v1/workers") {
         const { name, tokenHash, ttlMs } = await body(request);
         return json((await sources.commands.dispatch("worker.enroll", { name, tokenHash, ttlMs } as CommandInput<"worker.enroll">, cliActor(request))).result, 201);

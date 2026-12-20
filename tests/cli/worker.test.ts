@@ -216,4 +216,229 @@ describe("conveyor worker", () => {
     expect(await cli(home, "worker")).toMatchObject({ code: EXIT.config, err: expect.stringContaining("shorter path") });
     expect(w.store.workers().list()).toEqual([expect.objectContaining({ name: "pi", facts: null })]);
   });
+
+  describe("worker show", () => {
+    const origin = (n: string) => ({ repositoryId: `repo-${n}`, itemId: `item-${n}`, stageId: "verify", stepId: `step-${n}` });
+    /** Joins the workers by name; returns their ids. */
+    async function joined(w: Awaited<ReturnType<typeof world>>, ...names: string[]) {
+      for (const name of names) {
+        await w.enroll(name);
+        await cli(path.join(w.machine, name), "worker", "join", w.url, "--token-file", w.tokenFile);
+      }
+      return Object.fromEntries(w.store.workers().list().map(({ name, id }) => [name, id])) as Record<string, string>;
+    }
+    /** Grants and ends `count` leases for the worker, newest last. */
+    async function ran(w: Awaited<ReturnType<typeof world>>, id: string, count: number, prefix = "step", pause = 3) {
+      for (let n = 1; n <= count; n++) {
+        const label = String(n).padStart(2, "0");
+        const lease = w.store.workers().grantLease(id, `${prefix}-job-${label}`, { repositoryId: "repo", itemId: "item-1", stageId: "verify", stepId: `${prefix}-${label}` })!;
+        w.store.workers().endLease(id, lease.id, "released");
+        await Bun.sleep(pause);
+      }
+    }
+    const facts = { protocol: 1, version: "1.2.3", architecture: "arm64" as const, slots: 3, engine: { name: "podman", version: "5.0.0" }, harnesses: { codex: "0.9.0", "claude-code": "2.0.0" } };
+    const lines = (out: string) => out.split("\n");
+
+    test("its header is what worker list prints for that worker, and nothing of the others", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi", "zed");
+      w.store.workers().setPresence(ids.pi!, "connected", facts);
+      w.store.workers().grantLease(ids.pi!, "job-now", { repositoryId: "repo-a", itemId: "item-9", stageId: "verify", stepId: "check" });
+      w.store.workers().setDrained(ids.pi!, true);
+      const list = lines((await cli(w.home, "worker", "list")).out);
+      const piBlock = list.slice(0, 2);
+      const zedLine = list.find((line) => line.startsWith("zed  "))!;
+      const shown = await cli(w.home, "worker", "show", "pi");
+      expect(shown.code).toBe(EXIT.ok);
+      expect(lines(shown.out).slice(0, 2)).toEqual(piBlock);
+      expect(piBlock[0]).toMatch(/^pi {2}connected since \S+, drained since \S+ {2}1\/3 jobs, arm64, Conveyor 1.2.3, podman 5.0.0, codex 0.9.0, claude-code 2.0.0$/);
+      expect(shown.out).not.toContain("zed");
+      const zed = await cli(w.home, "worker", "show", "zed");
+      expect(zed.err).toBe("");
+      expect(zed.code).toBe(EXIT.ok);
+      expect(lines(zed.out)[0]).toBe(zedLine);
+      expect(zedLine).toMatch(/^zed {2}lost since \S+ {2}never connected$/);
+    });
+
+    test("a lost worker prints in the same form and the public key is never shown", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      w.store.workers().setPresence(ids.pi!, "connected", facts);
+      w.store.workers().setPresence(ids.pi!, "lost");
+      const key = w.store.workers().get(ids.pi!)!.publicKey;
+      const shown = await cli(w.home, "worker", "show", "pi");
+      expect(lines(shown.out)[0]).toBe(lines((await cli(w.home, "worker", "list")).out)[0]!);
+      expect(shown.out).toMatch(/^pi {2}lost since /);
+      expect(shown.out).not.toContain(key);
+      expect((await cli(w.home, "worker", "show", "pi", "--json")).out).not.toContain(key);
+    });
+
+    test("it prints the 20 latest steps, the newest first, and only the named worker's", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi", "zed");
+      await ran(w, ids.pi!, 25);
+      await ran(w, ids.zed!, 1, "zed-only");
+      const shown = await cli(w.home, "worker", "show", "pi");
+      expect(shown.code).toBe(EXIT.ok);
+      const steps = lines(shown.out).slice(1);
+      expect(steps).toHaveLength(20);
+      expect(steps.map((line) => /step-(\d\d)/.exec(line)![1])).toEqual(Array.from({ length: 20 }, (_, n) => String(25 - n).padStart(2, "0")));
+      expect(shown.out).not.toContain("zed-only");
+      expect((await cli(w.home, "worker", "show", "zed")).out).toContain("zed-only-01");
+      expect((await cli(w.home, "worker", "show", "zed")).out).not.toContain("step-01");
+    });
+
+    test("each step shows its repository, item, stage, step, start, duration and how its lease ended", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      const first = w.store.workers().grantLease(ids.pi!, "job-1", { repositoryId: "repo-a", itemId: "item-9", stageId: "verify", stepId: "check" })!;
+      await Bun.sleep(25);
+      w.store.workers().endLease(ids.pi!, first.id, "released");
+      await Bun.sleep(3);
+      const second = w.store.workers().grantLease(ids.pi!, "job-2", { repositoryId: "repo-b", itemId: "item-10", stageId: "build", stepId: "compile" })!;
+      await Bun.sleep(25);
+      w.store.workers().endLease(ids.pi!, second.id, "lost");
+      const json = JSON.parse((await cli(w.home, "worker", "show", "pi", "--json")).out) as { steps: { startedAt: string; durationMs: number }[] };
+      const [newest, older] = lines((await cli(w.home, "worker", "show", "pi")).out).slice(1);
+      expect(newest).toContain("repo-b item-10 build.compile");
+      expect(newest).toContain(`started ${json.steps[0]!.startedAt}`);
+      expect(newest).toMatch(/ \d+ ms /);
+      expect(json.steps[0]!.durationMs).toBeGreaterThanOrEqual(25);
+      expect(newest).toContain("lost");
+      expect(newest).not.toContain("released");
+      expect(older).toContain("repo-a item-9 verify.check");
+      expect(older).toContain(`started ${json.steps[1]!.startedAt}`);
+      expect(older).toContain("released");
+      expect(older).not.toContain("lost");
+    });
+
+    test("a step still running is labelled running, with no end and no duration", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      w.store.workers().grantLease(ids.pi!, "job-1", origin("a"));
+      const step = lines((await cli(w.home, "worker", "show", "pi")).out).find((line) => line.startsWith("repo-a"))!;
+      expect(step).toContain("running");
+      expect(step).not.toMatch(/released|lost| ms/);
+      const { steps } = JSON.parse((await cli(w.home, "worker", "show", "pi", "--json")).out) as { steps: unknown[] };
+      expect(steps).toEqual([expect.objectContaining({ lease: "running", endedAt: null, durationMs: null })]);
+    });
+
+    test("the duration of an ended step is from its grant to its end, not its age", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      const lease = w.store.workers().grantLease(ids.pi!, "job-1", origin("a"))!;
+      await Bun.sleep(30);
+      w.store.workers().endLease(ids.pi!, lease.id, "released");
+      await Bun.sleep(200);
+      const { steps } = JSON.parse((await cli(w.home, "worker", "show", "pi", "--json")).out) as { steps: { startedAt: string; endedAt: string; durationMs: number }[] };
+      const [step] = steps;
+      expect(step!.durationMs).toBeGreaterThanOrEqual(30);
+      expect(step!.durationMs).toBeLessThan(200);
+      expect(step!.durationMs).toBe(Date.parse(step!.endedAt) - Date.parse(step!.startedAt));
+    });
+
+    test("--limit sets the number of steps from 1 to 200, and more than it ran prints what exists", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      await ran(w, ids.pi!, 205, "s", 0);
+      const count = async (...argv: string[]) => {
+        const shown = await cli(w.home, "worker", "show", "pi", ...argv);
+        expect(shown.code).toBe(EXIT.ok);
+        expect(shown.out.match(/^pi /gm)).toHaveLength(1);
+        return lines(shown.out).slice(1);
+      };
+      expect(await count("--limit", "5")).toHaveLength(5);
+      expect(await count("--limit", "1")).toHaveLength(1);
+      expect(await count("--limit=3")).toHaveLength(3);
+      expect(await count("--limit", "200")).toHaveLength(200);
+      const other = await world();
+      const otherIds = await joined(other, "pi");
+      await ran(other, otherIds.pi!, 3);
+      expect(lines((await cli(other.home, "worker", "show", "pi", "--limit", "50")).out)).toHaveLength(4);
+    });
+
+    test("a limit outside 1 to 200 or not an integer is a usage error that prints nothing", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      await ran(w, ids.pi!, 3);
+      for (const value of ["0", "201", "-1", "1000", "abc", "1.5", "10x", ""]) {
+        for (const extra of [[], ["--json"]]) {
+          const shown = await cli(w.home, "worker", "show", "pi", "--limit", value, ...extra);
+          expect([shown.code, shown.out]).toEqual([EXIT.usage, ""]);
+          expect(shown.err).toContain("--limit");
+          expect(shown.err).toContain("1 to 200");
+        }
+      }
+      expect(await cli(w.home, "worker", "show", "pi", "--limit")).toMatchObject({ code: EXIT.usage, out: "" });
+      expect(await cli(w.home, "worker", "show")).toMatchObject({ code: EXIT.usage, out: "" });
+    });
+
+    test("--json gives the list entry of the worker plus its steps, with the same order and limit", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi");
+      w.store.workers().setPresence(ids.pi!, "connected", facts);
+      await ran(w, ids.pi!, 25);
+      const lost = w.store.workers().grantLease(ids.pi!, "job-lost", origin("lost"))!;
+      w.store.workers().endLease(ids.pi!, lost.id, "lost");
+      await Bun.sleep(3);
+      w.store.workers().grantLease(ids.pi!, "job-run", origin("run"));
+      const shown = JSON.parse((await cli(w.home, "worker", "show", "pi", "--json")).out) as { steps: { stepId: string; lease: string }[] };
+      const { steps, ...header } = shown;
+      const listed = JSON.parse((await cli(w.home, "worker", "list", "--json")).out) as Record<string, unknown>[];
+      expect(header).toEqual(listed[0]!);
+      expect(steps).toHaveLength(20);
+      expect(steps.slice(0, 2).map(({ stepId, lease }) => [stepId, lease])).toEqual([["step-run", "running"], ["step-lost", "lost"]]);
+      expect(steps[2]).toMatchObject({ stepId: "step-25", lease: "released" });
+      expect(steps[19]!.stepId).toBe("step-08");
+      const text = lines((await cli(w.home, "worker", "show", "pi")).out).filter((line) => line.startsWith("repo"));
+      expect(text.map((line) => /\.(step-\w+)/.exec(line)?.[1])).toEqual(steps.map(({ stepId }) => stepId));
+      const two = JSON.parse((await cli(w.home, "worker", "show", "pi", "--json", "--limit", "2")).out) as { steps: unknown[] };
+      expect(two.steps).toHaveLength(2);
+      expect((JSON.parse((await cli(w.home, "worker", "show", "pi", "--json", "--limit", "200")).out) as { steps: unknown[] }).steps).toHaveLength(27);
+      expect(await cli(w.home, "worker", "show", "pi", "--json", "--limit", "201")).toMatchObject({ code: EXIT.usage, out: "" });
+    });
+
+    test("an unknown worker is a usage error that names the known workers", async () => {
+      const w = await world();
+      expect(await cli(w.home, "worker", "show", "pi")).toMatchObject({ code: EXIT.usage, out: "", err: expect.stringContaining("no worker has joined") });
+      await joined(w, "pi", "zed");
+      for (const extra of [[], ["--json"]]) {
+        const shown = await cli(w.home, "worker", "show", "other", ...extra);
+        expect([shown.code, shown.out]).toEqual([EXIT.usage, ""]);
+        expect(shown.err).toContain("no worker is named other");
+        expect(shown.err).toContain("pi");
+        expect(shown.err).toContain("zed");
+      }
+      expect(await cli(w.home, "worker", "show", "PI")).toMatchObject({ code: EXIT.usage, err: expect.stringContaining("pi") });
+      await cli(w.home, "worker", "revoke", "pi");
+      const revoked = await cli(w.home, "worker", "show", "pi");
+      expect(revoked.code).toBe(EXIT.usage);
+      expect(revoked.err).toContain("zed");
+      expect(revoked.err).not.toMatch(/known workers are .*pi/);
+    });
+
+    test("a worker that ran no step prints its header and says so; --json gives an empty list", async () => {
+      const w = await world();
+      const ids = await joined(w, "pi", "zed");
+      w.store.workers().setPresence(ids.zed!, "connected", facts);
+      for (const name of ["pi", "zed"]) {
+        const shown = await cli(w.home, "worker", "show", name);
+        expect(shown.err).toBe("");
+        expect(shown.code).toBe(EXIT.ok);
+        expect(lines(shown.out)).toHaveLength(2);
+        expect(lines(shown.out)[0]).toStartWith(`${name}  `);
+        expect(lines(shown.out)[1]).toBe(`${name} ran no steps.`);
+        expect(shown.out).not.toMatch(/released|lost since.*running/);
+      }
+      expect(JSON.parse((await cli(w.home, "worker", "show", "pi", "--json")).out)).toMatchObject({ name: "pi", facts: null, steps: [] });
+    });
+
+    test("its help names the argument and the option", async () => {
+      const w = await world();
+      const help = await cli(w.home, "worker", "show", "--help");
+      expect(help.code).toBe(EXIT.ok);
+      expect(help.out).toContain("<name>");
+      expect(help.out).toContain("--limit <n>");
+    });
+  });
 });

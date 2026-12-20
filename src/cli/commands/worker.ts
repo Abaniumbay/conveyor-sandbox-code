@@ -26,6 +26,18 @@ import { systemd } from "./service";
 
 interface ListedWorker { id: string; name: string; presence: string; presenceAt: string; drainedAt: string | null; facts: WorkerFacts | null; jobs: ({ since: string } & Partial<JobOrigin>)[] }
 
+interface ShownWorker extends ListedWorker { steps: (JobOrigin & { startedAt: string; endedAt: string | null; durationMs: number | null; lease: "released" | "lost" | "running" })[] }
+
+/** A worker as `worker list` prints it: its line, then the steps it runs now. */
+function printWorker(context: CommandContext, { name, presence, presenceAt, drainedAt, facts, jobs }: ListedWorker): void {
+  const about = facts
+    ? [`${jobs.length}/${facts.slots} jobs`, facts.architecture, `Conveyor ${facts.version}`, facts.engine ? `${facts.engine.name} ${facts.engine.version}` : "no container engine",
+        ...Object.entries(facts.harnesses).map(([harness, version]) => `${harness} ${version}`)].join(", ")
+    : "never connected";
+  context.out(`${name}  ${presence} since ${presenceAt}${drainedAt ? `, drained since ${drainedAt}` : ""}  ${about}`);
+  for (const { itemId, stageId, stepId, since } of jobs) if (itemId) context.out(`  ${itemId} ${stageId}.${stepId} since ${since}`);
+}
+
 const identityFile = (home: string) => path.join(home, "worker.json");
 const identitySchema = z.object({ coordinator: z.string(), workerId: z.string(), publicKey: z.string(), privateKey: z.string() }).strict();
 
@@ -52,13 +64,29 @@ export const workerList: Command = {
     const workers = await control<ListedWorker[]>(context, "GET", "/v1/workers");
     if (context.json) return printJson(context, workers);
     if (workers.length === 0) return context.out("No worker has joined.");
-    for (const { name, presence, presenceAt, drainedAt, facts, jobs } of workers) {
-      const about = facts
-        ? [`${jobs.length}/${facts.slots} jobs`, facts.architecture, `Conveyor ${facts.version}`, facts.engine ? `${facts.engine.name} ${facts.engine.version}` : "no container engine",
-            ...Object.entries(facts.harnesses).map(([harness, version]) => `${harness} ${version}`)].join(", ")
-        : "never connected";
-      context.out(`${name}  ${presence} since ${presenceAt}${drainedAt ? `, drained since ${drainedAt}` : ""}  ${about}`);
-      for (const { itemId, stageId, stepId, since } of jobs) if (itemId) context.out(`  ${itemId} ${stageId}.${stepId} since ${since}`);
+    for (const listed of workers) printWorker(context, listed);
+  },
+};
+
+export const workerShow: Command = {
+  name: "worker show",
+  usage: "<name>",
+  summary: "show a worker as worker list does, then the steps it ran most recently",
+  options: { limit: { type: "string", value: "<n>", description: "how many steps to show, from 1 to 200 (default: 20)" } },
+  async run(context) {
+    const name = positional(context, 0, "name");
+    const limitText = String(context.options.limit ?? "20");
+    const limit = Number(limitText);
+    if (!/^\d+$/.test(limitText) || limit < 1 || limit > 200) throw new CliError("--limit must be a whole number from 1 to 200", EXIT.usage);
+    const shown = await control<ShownWorker>(context, "GET", `/v1/workers/${encodeURIComponent(name)}?limit=${limit}`);
+    if (context.json) return printJson(context, shown);
+    printWorker(context, shown);
+    if (shown.steps.length === 0) {
+      context.out(`${name} ran no steps.`);
+      return;
+    }
+    for (const { repositoryId, itemId, stageId, stepId, startedAt, durationMs, lease } of shown.steps) {
+      context.out(`${repositoryId} ${itemId} ${stageId}.${stepId}  started ${startedAt}  ${durationMs === null ? "" : `${durationMs} ms  `}${lease}`);
     }
   },
 };

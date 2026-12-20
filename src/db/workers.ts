@@ -43,6 +43,13 @@ export interface ItemJob {
   lost: boolean;
 }
 
+/** A step a worker ran, also one that ended or is still running. */
+export interface WorkerStep extends JobOrigin {
+  startedAt: string;
+  endedAt: string | null;
+  lease: "released" | "lost" | "running";
+}
+
 export interface WorkerLease {
   id: string;
   workerId: string;
@@ -168,6 +175,15 @@ export class Workers {
       FROM worker_leases lease JOIN workers worker ON worker.id = lease.worker_id
       WHERE lease.item_id = ? ORDER BY lease.granted_at DESC, lease.id LIMIT ?`).all(itemId, limit) as (Omit<ItemJob, "lost"> & { outcome: string | null })[];
     return rows.map(({ outcome, ...job }) => ({ ...job, lost: outcome === "lost" }));
+  }
+
+  /** The latest steps a worker ran (those whose origin is still known), the newest first. */
+  workerSteps(workerId: string, limit: number): WorkerStep[] {
+    const rows = this.#db.query(`
+      SELECT repository_id AS repositoryId, item_id AS itemId, stage_id AS stageId, step_id AS stepId, granted_at AS startedAt, ended_at AS endedAt, outcome
+      FROM worker_leases WHERE worker_id = ? AND item_id IS NOT NULL AND repository_id IS NOT NULL AND stage_id IS NOT NULL AND step_id IS NOT NULL
+      ORDER BY granted_at DESC, id LIMIT ?`).all(workerId, limit) as (Omit<WorkerStep, "lease"> & { outcome: string | null })[];
+    return rows.map(({ outcome, ...step }) => ({ ...step, lease: step.endedAt === null ? "running" : outcome === "lost" ? "lost" : "released" }));
   }
 
   /** Drops what the item's jobs were. The leases stay: a worker may still hold one. */
