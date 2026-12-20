@@ -64,6 +64,7 @@ cli conveyor worker join
 cli conveyor worker list
 cli conveyor worker resume
 cli conveyor worker revoke
+cli conveyor worker show
 cli-option --config
 cli-option --help
 cli-option --home
@@ -140,6 +141,7 @@ cli-option conveyor worker install --account
 cli-option conveyor worker install --path
 cli-option conveyor worker install --slots
 cli-option conveyor worker join --token-file
+cli-option conveyor worker show --limit
 config agents
 config agents.<name>.codexConfig
 config agents.<name>.effort

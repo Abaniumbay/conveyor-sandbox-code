@@ -60,7 +60,7 @@ To try a worker without a service, run `conveyor worker --slots 2` in a terminal
 
 A public repository's changes can come from anyone, so it needs `publicRepositories: true` beside its name. A repository whose visibility Conveyor does not know yet counts as public. Changes here apply to the next job; the worker itself keeps running.
 
-`conveyor worker list` and the dashboard's **System** panel show each worker as connected, draining or lost, how many of its slots are taken, and the steps it runs now. An item's **Journey** shows which worker ran each of its steps. `conveyor worker revoke pi` ends its connection at once; it can never connect again with that key. To bring the machine back, delete its `worker.json` and enroll it again.
+`conveyor worker list` and the dashboard's **System** panel show each worker as connected, draining or lost, how many of its slots are taken, and the steps it runs now. An item's **Journey** shows which worker ran each of its steps. `conveyor worker revoke pi` ends its connection at once; it can never connect again with that key. To bring the machine back, delete its `worker.json` and enroll it again. `conveyor worker show pi` prints the same line for one worker, followed by the 20 steps it ran most recently, newest first, with when each started, how long it took and how its lease ended (released, lost or running); `--limit <n>` (1 to 200) changes that number.
 
 ## Operate a worker
 

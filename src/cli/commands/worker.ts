@@ -26,6 +26,8 @@ import { systemd } from "./service";
 
 interface ListedWorker { id: string; name: string; presence: string; presenceAt: string; drainedAt: string | null; facts: WorkerFacts | null; jobs: ({ since: string } & Partial<JobOrigin>)[] }
 
+interface WorkerStepView { origin: JobOrigin | null; startedAt: string; finishedAt: string | null; outcome: "released" | "lost" | "running" }
+
 const identityFile = (home: string) => path.join(home, "worker.json");
 const identitySchema = z.object({ coordinator: z.string(), workerId: z.string(), publicKey: z.string(), privateKey: z.string() }).strict();
 
@@ -52,13 +54,55 @@ export const workerList: Command = {
     const workers = await control<ListedWorker[]>(context, "GET", "/v1/workers");
     if (context.json) return printJson(context, workers);
     if (workers.length === 0) return context.out("No worker has joined.");
-    for (const { name, presence, presenceAt, drainedAt, facts, jobs } of workers) {
-      const about = facts
-        ? [`${jobs.length}/${facts.slots} jobs`, facts.architecture, `Conveyor ${facts.version}`, facts.engine ? `${facts.engine.name} ${facts.engine.version}` : "no container engine",
-            ...Object.entries(facts.harnesses).map(([harness, version]) => `${harness} ${version}`)].join(", ")
-        : "never connected";
-      context.out(`${name}  ${presence} since ${presenceAt}${drainedAt ? `, drained since ${drainedAt}` : ""}  ${about}`);
-      for (const { itemId, stageId, stepId, since } of jobs) if (itemId) context.out(`  ${itemId} ${stageId}.${stepId} since ${since}`);
+    for (const listed of workers) {
+      context.out(workerLine(listed));
+      for (const { itemId, stageId, stepId, since } of listed.jobs) if (itemId) context.out(`  ${itemId} ${stageId}.${stepId} since ${since}`);
+    }
+  },
+};
+
+/** How `worker list` and `worker show` print a worker. */
+function workerLine({ name, presence, presenceAt, drainedAt, facts, jobs }: ListedWorker): string {
+  const about = facts
+    ? [`${jobs.length}/${facts.slots} jobs`, facts.architecture, `Conveyor ${facts.version}`, facts.engine ? `${facts.engine.name} ${facts.engine.version}` : "no container engine",
+        ...Object.entries(facts.harnesses).map(([harness, version]) => `${harness} ${version}`)].join(", ")
+    : "never connected";
+  return `${name}  ${presence} since ${presenceAt}${drainedAt ? `, drained since ${drainedAt}` : ""}  ${about}`;
+}
+
+const STEPS_SHOWN = 20;
+
+/** The --limit option of worker show. */
+function stepLimit(context: CommandContext): number {
+  const text = context.options.limit === undefined ? String(STEPS_SHOWN) : String(context.options.limit);
+  if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > 200) throw new CliError("--limit must be a whole number from 1 to 200", EXIT.usage);
+  return Number(text);
+}
+
+/** 125 s as 2m05s. */
+function lasted(startedAt: string, finishedAt: string): string {
+  const seconds = Math.max(0, Math.round((Date.parse(finishedAt) - Date.parse(startedAt)) / 1000));
+  return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s` : `${Math.floor(seconds / 3600)}h${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}m${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+export const workerShow: Command = {
+  name: "worker show",
+  usage: "<name>",
+  summary: "show a worker and the steps it ran most recently, newest first",
+  options: { limit: { type: "string", value: "<n>", description: "how many steps to show, from 1 to 200 (default: 20)" } },
+  async run(context) {
+    const name = positional(context, 0, "name");
+    const limit = stepLimit(context);
+    const shown = await control<{ worker: ListedWorker; steps: WorkerStepView[] }>(context, "GET", `/v1/workers/steps?name=${encodeURIComponent(name)}&limit=${limit}`);
+    if (context.json) return printJson(context, shown);
+    context.out(workerLine(shown.worker));
+    if (shown.steps.length === 0) {
+      context.out("It ran no steps.");
+      return;
+    }
+    for (const { origin, startedAt, finishedAt, outcome } of shown.steps) {
+      const step = origin ? `${origin.repositoryId}  ${origin.itemId}  ${origin.stageId}.${origin.stepId}` : "(forgotten item)";
+      context.out(`  ${step}  ${startedAt}  ${finishedAt ? lasted(startedAt, finishedAt) : "running"}  ${outcome}`);
     }
   },
 };

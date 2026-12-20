@@ -11,7 +11,7 @@ import { events } from "./commands/events";
 import { logs } from "./commands/logs";
 import { board, itemHistory, itemLogs, itemPause, itemDismissFinding, itemResume, itemResumeWaiting, itemRetry, itemShow, questionsAnswer, questionsList, status } from "./commands/operations";
 import { mcpTokenCreate, mcpTokenList, mcpTokenRevoke } from "./commands/mcp";
-import { worker, workerDrain, workerEnroll, workerJoin, workerList, workerResume, workerRevoke } from "./commands/worker";
+import { worker, workerDrain, workerEnroll, workerJoin, workerList, workerResume, workerRevoke, workerShow } from "./commands/worker";
 import { workerDoctor } from "./commands/worker-doctor";
 import { workerInstall } from "./commands/worker-service";
 import { reportFindings } from "./commands/report";
@@ -90,6 +90,7 @@ export const COMMANDS: Command[] = [
   mcpTokenRevoke,
   workerEnroll,
   workerList,
+  workerShow,
   workerDrain,
   workerResume,
   workerRevoke,

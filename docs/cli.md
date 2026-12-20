@@ -380,6 +380,14 @@ Runs on the coordinator. Only a hash of the token is stored: copy it now.
 
 List the machines that joined as workers.
 
+### `conveyor worker show <name>`
+
+Show a worker and the steps it ran most recently, newest first.
+
+| Option | Description |
+| --- | --- |
+| `--limit <n>` | how many steps to show, from 1 to 200 (default: 20) |
+
 ### `conveyor worker drain <name>`
 
 Let a worker finish its jobs and take no new ones, for example before maintenance.

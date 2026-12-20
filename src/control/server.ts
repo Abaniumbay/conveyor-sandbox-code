@@ -333,6 +333,20 @@ export function createControlHandler(sources: ControlSources, info: ControlInfo,
       if (route === "GET /v1/workers") {
         return json(sources.store.workers().list().map(({ publicKey: _key, revokedAt: _revoked, ...worker }) => ({ ...worker, jobs: sources.store.workers().activeLeases(worker.id).map(({ origin, grantedAt }) => ({ ...origin, since: grantedAt })) })));
       }
+      if (route === "GET /v1/workers/steps") {
+        const name = url.searchParams.get("name") ?? "";
+        const limitText = url.searchParams.get("limit") ?? "20";
+        const limit = Number(limitText);
+        if (!/^\d+$/.test(limitText) || limit < 1 || limit > 200) throw new ControlError("limit must be a whole number from 1 to 200", 400);
+        const known = sources.store.workers().list();
+        const found = known.find((candidate) => candidate.name === name);
+        if (!found) throw new ControlError(known.length === 0 ? "No worker has joined." : `no worker is named ${name}; known workers: ${known.map((candidate) => candidate.name).join(", ")}`, 400);
+        const { publicKey: _key, revokedAt: _revoked, ...worker } = found;
+        return json({
+          worker: { ...worker, jobs: sources.store.workers().activeLeases(worker.id).map(({ origin, grantedAt }) => ({ ...origin, since: grantedAt })) },
+          steps: sources.store.workers().recentSteps(worker.id, limit),
+        });
+      }
       if (route === "POST /v1/workers") {
         const { name, tokenHash, ttlMs } = await body(request);
         return json((await sources.commands.dispatch("worker.enroll", { name, tokenHash, ttlMs } as CommandInput<"worker.enroll">, cliActor(request))).result, 201);
