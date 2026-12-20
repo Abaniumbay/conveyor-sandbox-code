@@ -2324,9 +2324,8 @@ describe("parent details", () => {
       for (const value of colours) {
         const name = value.match(/^var\((--[a-z-]+)\)$/)?.[1];
         expect(name).toBeDefined();
-        expect(dashboardCss).toContain(`:root{color-scheme:light;`);
-        expect(dashboardCss.match(new RegExp(`:root\\{[^}]*${name}:`))).not.toBeNull();
-        expect(dashboardCss).toContain(`${name}:`);
+        expect(dashboardCss.match(new RegExp(`:root\\{color-scheme:light;[^}]*${name}:`))).not.toBeNull();
+        expect(dashboardCss.match(new RegExp(`:root\\[data-theme="dark"\\]\\{color-scheme:dark;[^}]*${name}:`))).not.toBeNull();
       }
     });
 
