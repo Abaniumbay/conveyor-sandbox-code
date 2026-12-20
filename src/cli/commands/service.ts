@@ -158,7 +158,7 @@ const DRAIN_OPTIONS = {
   force: { type: "boolean", description: "with --drain: go ahead when the timeout passes (running work is interrupted and resumes after the next start)" },
 } as const;
 
-interface ControlStatus { active: Array<{ item: string; stage: string }>; steering: number; startedAt: string; ready: boolean; version: { version: string } }
+interface ControlStatus { active: Array<{ item: string; stage: string; worker?: string | null }>; steering: number; startedAt: string; ready: boolean; version: { version: string } }
 
 const DRAIN_REASON_LIMIT = 500;
 const DEFAULT_DRAIN_REASON = "service stop or restart";

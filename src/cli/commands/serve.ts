@@ -148,7 +148,7 @@ export const serve: Command = {
       handleOperatorMcp: createOperatorMcpHandler({
         facade: {
           store: control.store,
-          status: () => controlStatus(control, controlInfo),
+          status: () => controlStatus(control, controlInfo, () => workers),
           waitingReason: (issueId) => control.waitingReason(issueId),
           findItem: (reference) => operatorItemTarget(control, reference),
           createIssue: (input) => control.createIssue(input),

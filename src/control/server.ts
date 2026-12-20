@@ -84,8 +84,15 @@ function githubOutageStatus(sources: ControlSources): { since: string; waiting: 
 }
 
 /** The status payload `GET /v1/status` and the operator MCP `conveyor_status` tool both return. */
-export function status(sources: ControlSources, info: ControlInfo) {
+export function status(sources: ControlSources, info: ControlInfo, workers: () => WorkerCoordinator | undefined = () => undefined) {
   const work = sources.activeWork();
+  // With a workers endpoint every running step names its worker (null: the coordinator); without one the entries stay as they were.
+  const leases = workers() ? sources.store.workers().activeLeases() : null;
+  const names = leases ? new Map(sources.store.workers().list().map((worker) => [worker.id, worker.name])) : null;
+  const workerOf = (issueId: string, stageId: string): string | null => {
+    const lease = leases!.find((candidate) => candidate.origin?.itemId === issueId && candidate.origin.stageId === stageId);
+    return lease ? names!.get(lease.workerId) ?? null : null;
+  };
   const issues = sources.store.listIssues().filter((issue) => issue.projectedState !== "unlisted");
   return {
     version: BUILD,
@@ -99,7 +106,7 @@ export function status(sources: ControlSources, info: ControlInfo) {
     draining: sources.draining(),
     githubOutage: githubOutageStatus(sources),
     runners: { limit: sources.config.settings.runners, busy: work.items.length },
-    active: work.items.map((item) => ({ item: itemReference(sources, item.issueId), stage: item.stageId })),
+    active: work.items.map((item) => ({ item: itemReference(sources, item.issueId), stage: item.stageId, ...(leases ? { worker: workerOf(item.issueId, item.stageId) } : {}) })),
     steering: work.steering,
     stopped: issues
       .filter((issue) => STOPPED.has(issue.projectedState ?? ""))
@@ -238,7 +245,7 @@ export function createControlHandler(sources: ControlSources, info: ControlInfo,
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     try {
-      if (route === "GET /v1/status") return json(status(sources, info));
+      if (route === "GET /v1/status") return json(status(sources, info, () => hooks.workers));
       if (route === "GET /v1/board") return json(board(sources));
       if (route === "GET /v1/github-calls") return json(await sources.githubCallReport());
       if (route === "GET /v1/reports/findings") {
