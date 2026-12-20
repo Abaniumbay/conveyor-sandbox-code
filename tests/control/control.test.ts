@@ -836,6 +836,16 @@ describe("operating through the CLI", () => {
       expect(lines((await world.cli("status")).out)).toContain("  running app:1 implementation here");
     });
 
+    test("a revoked worker still holding an active lease is named, not reported as here", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1")(base, true); } });
+      const worker = enroll(store, "build-box");
+      lease(store, worker.id, "job-1", "issue-1");
+      store.workers().revoke(worker.id);
+      expect(status(world.sources, world.info).active).toEqual([{ item: "app:1", stage: "implementation", on: "build-box" }]);
+      expect(lines((await world.cli("status")).out)).toContain("  running app:1 implementation on build-box");
+    });
+
     test("a step without a worker lease ends with ' here' and --json has on: null (AC-2.1, AC-5.1)", async () => {
       let store!: ConveyorStore;
       const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1")(base, true); } });

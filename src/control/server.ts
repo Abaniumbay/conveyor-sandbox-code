@@ -88,7 +88,7 @@ function workerOf(sources: ControlSources, item: { issueId: string; stageId: str
   if (!sources.config.workers) return null;
   const workers = sources.store.workers();
   const lease = workers.activeLeases().find((candidate) => candidate.origin?.itemId === item.issueId && candidate.origin.stageId === item.stageId);
-  return lease ? workers.list().find((worker) => worker.id === lease.workerId)?.name ?? null : null;
+  return lease ? workers.get(lease.workerId)?.name ?? null : null;
 }
 
 /** The status payload `GET /v1/status` and the operator MCP `conveyor_status` tool both return. */
