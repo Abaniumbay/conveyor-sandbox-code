@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatDuration, formatUsage, reasonSummary } from "../../src/web/format";
+import { formatDuration, formatUsage, reasonSummary, workerCapacity } from "../../src/web/format";
+import type { WorkerViewModel } from "../../src/web/types";
 
 describe("formatDuration", () => {
   test("uses readable seconds, minutes, and hours", () => {
@@ -42,5 +43,45 @@ describe("reasonSummary", () => {
     const summary = reasonSummary("word ".repeat(200), 100);
     expect(summary.length).toBe(100);
     expect(summary.endsWith("…")).toBe(true);
+  });
+});
+
+describe("workerCapacity", () => {
+  const worker = (presence: WorkerViewModel["presence"], slots: number | null, jobs: number, drained = false): WorkerViewModel => ({
+    id: `${presence}-${slots}-${jobs}`, name: "w", presence, since: "2026-10-20T00:00:00Z", architecture: "arm64", slots, accepts: true, drained,
+    jobs: Array.from({ length: jobs }, (_, index) => ({ id: `j${index}`, repository: "repo", issueNumber: 1, stageId: "verify", stepId: "check", since: "2026-10-20T00:00:00Z" })),
+  });
+
+  test("AC-1.1 counts connected and draining workers as connected and every worker in the total", () => {
+    const result = workerCapacity([worker("connected", 1, 0), worker("connected", 1, 0), worker("draining", 1, 0), worker("lost", 1, 0)]);
+    expect(result.workers).toBe(4);
+    expect(result.connected).toBe(3);
+  });
+
+  test("AC-1.2 follows presence, not the drained flag", () => {
+    const result = workerCapacity([worker("connected", 1, 0, true), worker("draining", 1, 0, true)]);
+    expect(result.workers).toBe(2);
+    expect(result.connected).toBe(2);
+  });
+
+  test("AC-2.1 sums running jobs and slots of connected and draining workers", () => {
+    const result = workerCapacity([worker("connected", 2, 2), worker("draining", 3, 1)]);
+    expect(result.slotsInUse).toBe(3);
+    expect(result.slots).toBe(5);
+  });
+
+  test("AC-2.2 a worker without known slots adds 0 to the slot total", () => {
+    const result = workerCapacity([worker("connected", 2, 1), worker("connected", null, 0)]);
+    expect(result.connected).toBe(2);
+    expect(result.slots).toBe(2);
+    expect(result.slotsInUse).toBe(1);
+  });
+
+  test("AC-3.1 a lost worker is in the total but adds nothing else", () => {
+    expect(workerCapacity([worker("connected", 2, 1), worker("lost", 4, 2)])).toEqual({ workers: 2, connected: 1, slotsInUse: 1, slots: 2 });
+  });
+
+  test("AC-3.2 when every worker is lost the counts are zero", () => {
+    expect(workerCapacity([worker("lost", 2, 1), worker("lost", 3, 1)])).toEqual({ workers: 2, connected: 0, slotsInUse: 0, slots: 0 });
   });
 });

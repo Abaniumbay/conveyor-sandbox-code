@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { workerCapacity } from "../../../src/web/format";
+import { renderDashboard } from "../../support/render-dashboard";
 import { boardSelectionFromUrl, boardViewModel, dashboardPath, DEFAULT_DONE_LIMIT, filteredGraph, isItemPath, itemTabOf, runningWorkerJobs, viewDataUrl } from "../../../src/web/app/derive";
 import type { DashboardItem, DashboardModel } from "../../../src/web/model";
 
@@ -255,4 +257,26 @@ test("names the steps of one item that run on workers now", () => {
     { ...worker, id: "b", name: "b", jobs: [{ ...job, id: "other-repository", repository: "else", issueNumber: 1 }, { ...job, id: "also-mine", repository: "repo", issueNumber: 1 }] },
   ] };
   expect(runningWorkerJobs(live, item(1))).toEqual(["mine", "also-mine"]);
+});
+
+describe("worker capacity in the browser view model", () => {
+  const base = { presence: "connected" as const, since: "2026-10-20T00:00:00Z", architecture: "arm64", accepts: true, drained: false };
+  const job = { id: "j", repository: "repo", issueNumber: 1, stageId: "verify", stepId: "check", since: "2026-10-20T00:00:00Z" };
+  const view = (workers?: DashboardModel["system"]["workers"]) => {
+    const live = model([]);
+    live.system = { ...live.system, ...(workers ? { workers } : {}) };
+    return boardViewModel({ model: live, account, csrfToken: "token", selection: boardSelectionFromUrl(new URL("https://conveyor.example.com/")) });
+  };
+
+  test("AC-1.3 the summary is built from the view model's workers", () => {
+    const result = view([{ ...base, id: "a", name: "a", slots: 2, jobs: [job] }, { ...base, id: "b", name: "b", presence: "draining", slots: 1, jobs: [] }]);
+    expect(workerCapacity(result.workers!)).toEqual({ workers: 2, connected: 2, slotsInUse: 1, slots: 3 });
+  });
+
+  test("AC-6.2 without workers the view model has no workers key and the panel says nothing", () => {
+    const result = view();
+    expect("workers" in result).toBe(false);
+    const html = renderDashboard(result);
+    for (const text of ["Workers", "worker-list", "No worker has joined.", "workers connected", "slots in use"]) expect(html).not.toContain(text);
+  });
 });

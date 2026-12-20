@@ -7,7 +7,7 @@ import { Reports } from "./report-page";
 import { IndicatorChips, IndicatorDetails } from "./indicators";
 import { Team } from "./agent-pages";
 import { AgentAvatar } from "./avatar";
-import { reasonSummary } from "./format";
+import { reasonSummary, workerCapacity } from "./format";
 import { renderSafeMarkdown } from "./markdown";
 import type {
   DashboardView,
@@ -1674,6 +1674,11 @@ function ActiveWorkList({ runs }: { runs: DashboardViewModel["activeWork"]["runs
     : <p>No issue is being worked on right now.</p>;
 }
 
+function WorkerCapacity({ workers }: { workers: NonNullable<DashboardViewModel["workers"]> }) {
+  const capacity = workerCapacity(workers);
+  return <p class="worker-capacity" data-worker-capacity>{`${capacity.connected} of ${capacity.workers} workers connected · ${capacity.slotsInUse} of ${capacity.slots} slots in use`}</p>;
+}
+
 function Workers({ model }: { model: DashboardViewModel }) {
   if (!model.workers) return null;
   const presence = { connected: "Connected", draining: "Draining", lost: "Not connected" } as const;
@@ -1681,7 +1686,8 @@ function Workers({ model }: { model: DashboardViewModel }) {
   return (
     <section class="worker-list" aria-label="Workers">
       <h2>Workers</h2>
-      {model.workers.length === 0 ? <p>No worker has joined.</p> : <ul>{model.workers.map((worker) => (
+      {model.workers.length === 0 ? <p>No worker has joined.</p> : <WorkerCapacity workers={model.workers} />}
+      {model.workers.length > 0 && <ul>{model.workers.map((worker) => (
         <li key={worker.id}>
           <strong>{worker.name}</strong>{" "}
           <span>{presence[worker.presence]} since <LocalTime value={worker.since} />{worker.slots === null ? "" : ` · ${worker.jobs.length} of ${worker.slots} jobs · ${worker.architecture}`}{worker.accepts ? "" : " · accepts no repository yet"}{worker.drained ? " · takes no new jobs" : ""}</span>

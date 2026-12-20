@@ -71,7 +71,7 @@ const reportTotals = {
   avgQueuedMs: 0, avgReturnsPerItem: 0, avgStopsPerItem: 0, firstPassRate: 1,
 };
 
-function startApp(options: { role?: "user" | "superuser"; runs?: DashboardViewModel["activeWork"]["runs"]; issue?: Partial<IssueCardViewModel>; conversation?: IssueConversationViewModel; workers?: boolean } = {}) {
+function startApp(options: { role?: "user" | "superuser"; runs?: DashboardViewModel["activeWork"]["runs"]; issue?: Partial<IssueCardViewModel>; conversation?: IssueConversationViewModel; workers?: boolean; manyWorkers?: boolean } = {}) {
   const role = options.role ?? "superuser";
   const state = { title: "Before", workerJobRuns: true, workerDrained: false };
   const drains: string[] = [];
@@ -83,7 +83,9 @@ function startApp(options: { role?: "user" | "superuser"; runs?: DashboardViewMo
   }));
   const passwordHash = hashPassword(password, { salt: "0123456789abcdef" });
   const account = { id: "operator", username: "operator", role, avatar: "🐼", sessionVersion: 1 };
-  const workers = (): Pick<DashboardViewModel, "workers"> => ({ workers: [{
+  const workers = (): Pick<DashboardViewModel, "workers"> => options.manyWorkers ? ({ workers: Array.from({ length: 120 }, (_, index) => ({
+    id: `w-${index}`, name: `worker-${index}`, presence: "connected" as const, since: "2026-10-20T10:00:00Z", architecture: "arm64", slots: 64, accepts: true, drained: false, jobs: [],
+  })) }) : ({ workers: [{
     id: "w-1", name: "a-worker-with-a-rather-long-name", presence: "connected", since: "2026-10-20T10:00:00Z", architecture: "arm64", slots: 2, accepts: true, drained: state.workerDrained,
     jobs: state.workerJobRuns ? [{ id: "job-1", repository: "sample", issueNumber: 20, stageId: "verify", stepId: "check", since: "2026-10-20T12:00:00Z" }] : [],
   }] });
@@ -370,6 +372,79 @@ describe("dashboard application", () => {
       expect(await worker.textContent()).not.toContain("takes no new jobs");
       expect(app.drains).toEqual(["drain a-worker-with-a-rather-long-name", "resume a-worker-with-a-rather-long-name"]);
       expect(await page.evaluate(() => document.documentElement.dataset.sameDocument)).toBe("yes");
+    } finally {
+      app.stop();
+    }
+  }, 30_000);
+
+  test("the System panel's capacity line follows the workers live at 360 px", async () => {
+    const app = startApp({ workers: true });
+    try {
+      browser = await chromium.launch();
+      const page = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true });
+      await signIn(page, app.url);
+      await page.evaluate(() => { document.documentElement.dataset.sameDocument = "yes"; });
+      await page.locator("[data-server-status] > summary").click();
+      const line = page.locator(".worker-list [data-worker-capacity]");
+      await line.waitFor();
+      expect(await line.textContent()).toBe("1 of 1 workers connected · 1 of 2 slots in use");
+      app.endWorkerJob();
+      await page.waitForFunction(() => document.querySelector(".worker-list [data-worker-capacity]")?.textContent === "1 of 1 workers connected · 0 of 2 slots in use");
+      expect(await page.evaluate(() => document.documentElement.dataset.sameDocument)).toBe("yes");
+    } finally {
+      app.stop();
+    }
+  }, 30_000);
+
+  test("the capacity line is visible, themed and does not overflow at 360 px in both themes", async () => {
+    const app = startApp({ workers: true });
+    try {
+      browser = await chromium.launch();
+      const page = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true });
+      await signIn(page, app.url);
+      await page.locator("[data-server-status] > summary").click();
+      const line = page.locator(".worker-list [data-worker-capacity]");
+      await line.waitFor();
+      const colours: string[] = [];
+      for (const theme of ["light", "dark"] as const) {
+        await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+        expect(await line.isVisible()).toBe(true);
+        expect((await line.textContent())!.length).toBeGreaterThan(0);
+        const box = await line.boundingBox();
+        expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+        const { color, background } = await line.evaluate((element) => {
+          let node: Element | null = element;
+          let background = "rgba(0, 0, 0, 0)";
+          while (node) {
+            background = getComputedStyle(node).backgroundColor;
+            if (background !== "rgba(0, 0, 0, 0)") break;
+            node = node.parentElement;
+          }
+          return { color: getComputedStyle(element).color, background };
+        });
+        expect(color).not.toBe(background);
+        colours.push(color);
+      }
+      expect(colours[0]).not.toBe(colours[1]);
+    } finally {
+      app.stop();
+    }
+  }, 30_000);
+
+  test("a capacity line with three-digit counts wraps inside 360 px", async () => {
+    const app = startApp({ workers: true, manyWorkers: true });
+    try {
+      browser = await chromium.launch();
+      const page = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true });
+      await signIn(page, app.url);
+      await page.locator("[data-server-status] > summary").click();
+      const line = page.locator(".worker-list [data-worker-capacity]");
+      await line.waitFor();
+      expect(await line.textContent()).toBe("120 of 120 workers connected · 0 of 7680 slots in use");
+      const sizes = await line.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     } finally {
       app.stop();
     }

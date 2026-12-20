@@ -90,6 +90,7 @@ html{scrollbar-color:var(--steel) var(--concrete)}::selection{background:var(--s
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--signal);outline-offset:2px}
 .board-filter-select{min-width:0;min-height:2.75rem;box-sizing:border-box;border:1px solid var(--steel);border-radius:2px;background:var(--concrete);color:var(--ink);padding:.45rem .6rem;font:inherit}
 @media(max-width:760px){.board-filter-choices{grid-column:1/-1}.board-filter-select{width:100%}}
+.worker-capacity{margin:.25rem 0;color:var(--steel);font-size:var(--text-sm);overflow-wrap:anywhere}
 `;
 
 export const stickyNavigationCss = `

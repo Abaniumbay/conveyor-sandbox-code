@@ -1,3 +1,5 @@
+import type { WorkerViewModel } from "./types";
+
 /** A configured id (a stage, a runner, a state) as words: `needs-input` reads "Needs Input", `ci` reads "CI". */
 export function displayName(value: string): string {
   const acronyms = new Set(["api", "ci", "qa", "sre", "ui", "ux"]);
@@ -62,4 +64,18 @@ export function formatUsage(usage: {
 export function reasonSummary(reason: string, limit = 280): string {
   const first = reason.trim().split(/\n\s*\n/)[0]!.replace(/\s+/g, " ").trim();
   return first.length <= limit ? first : `${first.slice(0, limit - 1).trimEnd()}…`;
+}
+
+/**
+ * Worker capacity for the System panel: connected and draining workers count as connected and
+ * contribute their slots and running jobs; lost workers only count in the total.
+ */
+export function workerCapacity(workers: readonly WorkerViewModel[]): { workers: number; connected: number; slotsInUse: number; slots: number } {
+  const present = workers.filter((worker) => worker.presence !== "lost");
+  return {
+    workers: workers.length,
+    connected: present.length,
+    slotsInUse: present.reduce((sum, worker) => sum + worker.jobs.length, 0),
+    slots: present.reduce((sum, worker) => sum + (worker.slots ?? 0), 0),
+  };
 }

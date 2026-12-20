@@ -2251,4 +2251,90 @@ describe("parent details", () => {
     expect(html).not.toContain("<b>x</b>");
     expect(renderDashboard({ ...dashboard, workers: [] })).toContain("No worker has joined.");
   });
+
+  describe("the worker capacity line", () => {
+    const base = { since: "2026-12-20T10:00:00Z", architecture: "arm64", accepts: true, drained: false };
+    const jobs = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `j${index}`, repository: "app", issueNumber: 7, stageId: "verify", stepId: "check", since: "2026-12-20T10:05:00Z" }));
+    const mixed = [
+      { ...base, id: "w1", name: "pi", presence: "connected" as const, slots: 2, jobs: jobs(2) },
+      { ...base, id: "w2", name: "arm", presence: "draining" as const, slots: 3, jobs: jobs(1) },
+      { ...base, id: "w3", name: "old", presence: "lost" as const, slots: 4, jobs: jobs(1) },
+    ];
+    const line = "2 of 3 workers connected · 3 of 5 slots in use";
+    const section = (html: string) => html.slice(html.indexOf('<section class="worker-list"'), html.indexOf("</section>", html.indexOf('<section class="worker-list"')));
+
+    test("AC-4.1 renders one line built from a mix of presences", () => {
+      expect(renderDashboard({ ...dashboard, workers: mixed }).split(line)).toHaveLength(2);
+    });
+
+    test("AC-4.2 sits between the heading and the list as a single text element", () => {
+      const html = section(renderDashboard({ ...dashboard, workers: mixed }));
+      const at = html.indexOf(line);
+      expect(html.indexOf("<h2>Workers</h2>")).toBeLessThan(at);
+      expect(at).toBeLessThan(html.indexOf("<ul>"));
+      expect(html).toContain(`<p class="worker-capacity" data-worker-capacity="true">${line}</p>`);
+    });
+
+    test("AC-2.3 agrees with the per-worker figures of the list", () => {
+      const html = renderDashboard({ ...dashboard, workers: mixed });
+      const pairs = [...html.matchAll(/(\d+) of (\d+) jobs/g)].map((match) => [Number(match[1]), Number(match[2])]);
+      // The lost worker's own entry is listed but not counted.
+      expect(pairs.slice(0, 2).reduce((sum, [n]) => sum + n!, 0)).toBe(3);
+      expect(pairs.slice(0, 2).reduce((sum, [, m]) => sum + m!, 0)).toBe(5);
+      expect(html).toContain("3 of 5 slots in use");
+    });
+
+    test("AC-3.3 counts a lost worker as joined but not connected", () => {
+      const html = renderDashboard({ ...dashboard, workers: [mixed[0]!, { ...mixed[2]!, jobs: jobs(2) }] });
+      expect(html).toContain("1 of 2 workers connected · 2 of 2 slots in use");
+      expect(html).toContain("Not connected since");
+    });
+
+    test("AC-4.4 still shows the line when every worker is lost", () => {
+      const html = renderDashboard({ ...dashboard, workers: [{ ...mixed[2]!, slots: null, jobs: [] }, { ...mixed[2]!, id: "w4", name: "older" }] });
+      expect(html).toContain("0 of 2 workers connected · 0 of 0 slots in use");
+    });
+
+    test("AC-5.1 says only that no worker has joined when there are none", () => {
+      const html = renderDashboard({ ...dashboard, workers: [] });
+      expect(html.split("No worker has joined.")).toHaveLength(2);
+      for (const text of ["workers connected", "slots in use", "0 of 0"]) expect(html).not.toContain(text);
+    });
+
+    test("AC-6.1 says nothing about workers without a workers endpoint", () => {
+      const html = renderDashboard(dashboard);
+      for (const text of ["Workers", "worker-list", "No worker has joined.", "workers connected", "slots in use"]) expect(html).not.toContain(text);
+    });
+
+    test("AC-7.1 is plain text without inline style", () => {
+      const html = renderDashboard({ ...dashboard, workers: [{ ...mixed[0]!, name: "<b>x</b>" }, mixed[1]!, mixed[2]!] });
+      const element = html.match(/<p class="worker-capacity"[^>]*>([^<]*)<\/p>/);
+      expect(element?.[1]).toMatch(/^\d+ of \d+ workers connected · \d+ of \d+ slots in use$/);
+      expect(element?.[0]).not.toContain("style=");
+      expect(html).not.toContain("<b>x</b>");
+    });
+
+    test("AC-7.2 is styled with theme variables only and may wrap", () => {
+      const rule = dashboardCss.match(/\.worker-capacity\{([^}]*)\}/)?.[1] ?? "";
+      expect(rule).not.toBe("");
+      expect(rule).toContain("overflow-wrap:anywhere");
+      expect(rule).not.toMatch(/white-space:nowrap|#[0-9a-fA-F]{3}|rgb\(|hsl\(|[^-]width:\d+px/);
+      const colours = [...rule.matchAll(/(?:^|;)(?:color|background|border-color):([^;]*)/g)].map((match) => match[1]!);
+      expect(colours.length).toBeGreaterThan(0);
+      for (const value of colours) {
+        const name = value.match(/^var\((--[a-z-]+)\)$/)?.[1];
+        expect(name).toBeDefined();
+        expect(dashboardCss).toContain(`:root{color-scheme:light;`);
+        expect(dashboardCss.match(new RegExp(`:root\\{[^}]*${name}:`))).not.toBeNull();
+        expect(dashboardCss).toContain(`${name}:`);
+      }
+    });
+
+    test("AC-8.1 keeps one list item per worker", () => {
+      const html = section(renderDashboard({ ...dashboard, workers: mixed }));
+      const list = html.slice(html.indexOf("<ul>"));
+      expect(list.match(/<li[^>]*><strong>/g)).toHaveLength(mixed.length);
+      expect(html).not.toMatch(/<li[^>]*>\s*(<[^>]+>)?\d+ of \d+ workers connected/);
+    });
+  });
 });
