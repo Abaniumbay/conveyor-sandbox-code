@@ -1,0 +1,151 @@
+# Agents and their exact task grants. Instruction paths are relative to this file. Packaged
+# default: `agents: !include builtin:agents.yaml`.
+darya:
+  name: Darya
+  title: Product Owner
+  harness: codex
+  model: gpt-6-sol
+  effort: high
+  instructions: ./instructions/darya.md
+  access: read-only
+  network: true                          # live web search; read-only, so no network for commands
+  tasks: [item.get, item.guidance, item.listOpen, workspace.get, change.get, conversation.get,
+          agent.reportProgress, agent.reportRationale, agent.reportBlocker, agent.reportResult,
+          agent.reportMilestone, agent.askQuestion, item.comment, item.setCriteria, item.setTitle,
+          item.setSystemLabels, item.setType, item.setFields, item.setRefinement, item.addFollowUp, item.setParent,
+          item.setDependencies, breakdown.setPlan]
+parisa:
+  name: Parisa
+  title: Work Breakdown Reviewer
+  harness: codex
+  model: gpt-6-luna
+  effort: medium
+  instructions: ./instructions/breakdown-reviewer.md
+  access: read-only
+  settings:
+    mcpServers: { serena: false }  # the code index is defined for its harness; this agent does not use it
+  tasks: [item.get, item.guidance, conversation.get, agent.reportProgress, agent.reportRationale,
+          agent.reportBlocker, agent.reportResult, agent.reportMilestone, breakdown.reviewPlan]
+roya:
+  name: Roya
+  title: Work Breakdown Coordinator
+  harness: codex
+  model: gpt-6-luna
+  effort: medium
+  instructions: ./instructions/work-breakdown.md
+  access: read-only
+  settings:
+    mcpServers: { serena: false }  # the code index is defined for its harness; this agent does not use it
+  tasks: [item.get, item.guidance, conversation.get, agent.reportProgress, agent.reportRationale,
+          agent.reportBlocker, agent.reportResult, agent.reportMilestone, breakdown.createChildren]
+tara:
+  name: Tara
+  title: Test Planner
+  harness: codex
+  model: gpt-6-luna
+  effort: high
+  instructions: ./instructions/test-planner.md
+  access: read-only
+  tasks: [item.get, item.guidance, workspace.get, conversation.get, agent.reportProgress,
+          agent.reportRationale, agent.reportBlocker, agent.reportResult, agent.reportMilestone,
+          agent.askQuestion, item.setTestPlan]
+kaveh:
+  name: Kaveh
+  title: Senior Developer
+  harness: codex
+  model: gpt-6-luna
+  effort: high
+  instructions: ./instructions/kaveh.md
+  access: workspace-write
+  network: true                          # web search, plus registries and downloads for installs and builds
+  # Package caches the agent's installs and builds write. Missing ones are skipped. The worktree's
+  # own git metadata is always writable for workspace-write agents.
+  # A run's HOME is its own empty directory, so toolchains are pointed at the shared caches above
+  # instead of downloading everything again on every run.
+  settings:
+    writableRoots: [~/.bun/install/cache, ~/.npm, ~/.cache, ~/.nuget/packages, ~/.local/share/NuGet,
+                    ~/.dotnet, ~/.pub-cache, ~/.gradle]
+    environment:
+      NUGET_PACKAGES: ~/.nuget/packages
+      PUB_CACHE: ~/.pub-cache
+      GRADLE_USER_HOME: ~/.gradle
+      npm_config_cache: ~/.npm
+      BUN_INSTALL_CACHE_DIR: ~/.bun/install/cache
+      XDG_CACHE_HOME: ~/.cache
+    # Long sessions resend their whole context every turn; compact it before it grows expensive.
+    model_auto_compact_token_limit: 80000
+  tasks: [item.get, item.guidance, workspace.get, change.get, ci.getLogs, conversation.get,
+          agent.reportProgress, agent.reportRationale, agent.reportBlocker, agent.reportResult,
+          agent.reportMilestone, agent.recordArtifact, agent.askQuestion, item.comment,
+          todo.get, todo.set, todo.update, workspace.fetch, workspace.push, change.setMetadata, change.recordCriterionTests,
+          item.addFollowUp,
+          change.listFindings, change.comment, change.resolveFinding]
+jamshid:                                 # implements when Kaveh cannot run; Claude Code (Haiku)
+  name: Jamshid
+  title: Developer
+  harness: claude-code
+  model: claude-haiku-4-5-20251001
+  instructions: ./instructions/kaveh.md
+  access: workspace-write
+  network: true                          # the Claude CLI needs it for its own API calls anyway
+  # A run's HOME is its own empty directory, so toolchains are pointed at the shared caches above
+  # instead of downloading everything again on every run.
+  settings:
+    writableRoots: [~/.bun/install/cache, ~/.npm, ~/.cache, ~/.nuget/packages, ~/.local/share/NuGet,
+                    ~/.dotnet, ~/.pub-cache, ~/.gradle]
+    environment:
+      NUGET_PACKAGES: ~/.nuget/packages
+      PUB_CACHE: ~/.pub-cache
+      GRADLE_USER_HOME: ~/.gradle
+      npm_config_cache: ~/.npm
+      BUN_INSTALL_CACHE_DIR: ~/.bun/install/cache
+      XDG_CACHE_HOME: ~/.cache
+  tasks: [item.get, item.guidance, workspace.get, change.get, ci.getLogs, conversation.get,
+          agent.reportProgress, agent.reportRationale, agent.reportBlocker, agent.reportResult,
+          agent.reportMilestone, agent.recordArtifact, agent.askQuestion, item.comment,
+          todo.get, todo.set, todo.update, workspace.fetch, workspace.push, change.setMetadata, change.recordCriterionTests,
+          item.addFollowUp,
+          change.listFindings, change.comment, change.resolveFinding]
+shaghayegh:                              # reviews first; Claude Code (read-only)
+  name: Shaghayegh
+  title: Senior Reviewer
+  harness: claude-code
+  model: claude-sonnet-5-5
+  effort: high
+  instructions: ./instructions/reviewer.md
+  access: read-only
+  settings:
+    mcpServers: { serena: false }  # the code index is defined for its harness; this agent does not use it
+  tasks: [item.get, item.guidance, workspace.get, change.get, ci.getLogs, conversation.get,
+          agent.reportProgress, agent.reportRationale, agent.reportBlocker, agent.reportResult,
+          agent.reportMilestone, agent.recordArtifact,
+          change.listFindings, change.comment, change.resolveFinding,
+          change.checkCriterion, change.uncheckCriterion]
+shirin:                                  # reviews when Shaghayegh cannot run
+  name: Shirin
+  title: Senior Reviewer
+  harness: codex
+  model: gpt-5.6-terra
+  effort: high
+  instructions: ./instructions/reviewer.md
+  access: read-only
+  settings:
+    mcpServers: { serena: false }  # the code index is defined for its harness; this agent does not use it
+  tasks: [item.get, item.guidance, workspace.get, change.get, ci.getLogs, conversation.get,
+          agent.reportProgress, agent.reportRationale, agent.reportBlocker, agent.reportResult,
+          agent.reportMilestone, agent.recordArtifact,
+          change.listFindings, change.comment, change.resolveFinding,
+          change.checkCriterion, change.uncheckCriterion]
+omid:                                    # steering operator (web UI)
+  name: Omid
+  title: Conveyor Operator
+  harness: codex
+  model: gpt-6-luna
+  effort: medium
+  instructions: ../../skills/conveyor-operator/SKILL.md
+  access: confined
+  settings:
+    mcpServers: { serena: false }  # the code index is defined for its harness; this agent does not use it
+  tasks: [operator.getBoard, operator.findItem, operator.getItemHistory, operator.retryItem, operator.moveBacklogItem,
+          agent.reportProgress, agent.reportRationale, agent.reportBlocker,
+          agent.reportResult, agent.reportMilestone]

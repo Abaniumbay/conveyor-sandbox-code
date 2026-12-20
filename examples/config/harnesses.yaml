@@ -1,0 +1,42 @@
+# The agent harnesses. Packaged default: `harnesses: !include builtin:harnesses.yaml`.
+codex:
+  type: codex
+  command: codex
+  sandbox: workspace-write
+  automaticApprovals: true
+  settings:
+    mcpServers:
+      serena:                              # code index: symbol lookups instead of whole-file reads
+        command: serena
+        args: [start-mcp-server, --project, "{workspace}", --context=codex,
+               --enable-web-dashboard, "false", --open-web-dashboard, "false"]
+        env: { SERENA_HOME: ~/.serena }    # shared language-server cache; each run has its own HOME
+        startupTimeoutSec: 60
+        # It runs outside the sandbox, so it gets lookups only; edits stay in the sandbox. A read-only
+        # agent gets only `readOnlyTools` (none: no server); the others get `enabledTools`.
+        enabledTools: [find_symbol, get_symbols_overview, find_referencing_symbols, find_declaration,
+                       find_implementations]
+        readOnlyTools: [find_symbol, get_symbols_overview, find_referencing_symbols, find_declaration,
+                        find_implementations]
+        gitExclude: [.serena/]
+
+claude-code:
+  type: claude-code
+  command: claude
+  settings:
+    mcpServers:
+      serena:                              # code index: symbol lookups instead of whole-file reads
+        command: serena
+        args: [start-mcp-server, --project, "{workspace}", --context=claude-code,
+               --enable-web-dashboard, "false", --open-web-dashboard, "false"]
+        env: { SERENA_HOME: ~/.serena }    # shared language-server cache; each run has its own HOME
+        startupTimeoutSec: 60
+        # It runs outside the sandbox, so it gets lookups only; edits stay in the sandbox. A read-only
+        # agent gets only `readOnlyTools` (none: no server); the others get `enabledTools`.
+        enabledTools: [find_symbol, get_symbols_overview, find_referencing_symbols, find_declaration,
+                       find_implementations]
+        readOnlyTools: [find_symbol, get_symbols_overview, find_referencing_symbols, find_declaration,
+                        find_implementations]
+        gitExclude: [.serena/]
+
+process: { type: json-process }

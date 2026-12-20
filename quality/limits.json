@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "cyclomaticComplexity": 15,
+  "functionLines": 80,
+  "parameters": 6,
+  "changedLineCoverage": 80
+}

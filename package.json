@@ -1,0 +1,49 @@
+{
+  "name": "conveyor",
+  "version": "0.30.0",
+  "description": "A GitHub-native autonomous software delivery orchestrator",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Abaniumbay/conveyor.git"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "test:watch": "bun test --watch",
+    "typecheck": "tsc --noEmit",
+    "check": "bun test && bun run benchmark:dashboard && tsc --noEmit",
+    "benchmark:dashboard": "bun run scripts/benchmark-dashboard.ts",
+    "quality": "bun run scripts/quality.ts",
+    "benchmark:github-calls": "bun test ./tests/benchmarks/github-calls.bench.ts",
+    "benchmark:dashboard:timed": "CONVEYOR_BENCHMARK_ASSERT_TIMING=1 bun run scripts/benchmark-dashboard.ts",
+    "docs:tasks": "bun run scripts/generate-task-docs.ts",
+    "docs:cli": "bun run scripts/generate-cli-docs.ts",
+    "docs:events": "bun run scripts/generate-event-docs.ts",
+    "docs:surface": "bun run scripts/generate-public-surface.ts",
+    "docs:screenshots": "bun run scripts/regenerate-screenshots.ts",
+    "build": "bun run scripts/build.ts",
+    "release": "bun run scripts/release.ts",
+    "changelog": "bun run scripts/release.ts changelog",
+    "smoke": "bun run scripts/smoke-test.ts --dist dist",
+    "deploy:when-idle": "bun run scripts/deploy-when-idle.ts",
+    "start": "bun run src/cli.ts serve"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@modelcontextprotocol/sdk": "^1.31.0",
+    "preact": "^10.29.8",
+    "web-push": "^3.6.7",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/web-push": "^3.6.4",
+    "playwright": "^1.48.0",
+    "preact-render-to-string": "^6.7.0",
+    "typescript": "^7.0.2"
+  }
+}

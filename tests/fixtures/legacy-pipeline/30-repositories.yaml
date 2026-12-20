@@ -1,0 +1,9 @@
+repositories:
+  service:
+    source: github
+    address: example/service
+    folder: /srv/conveyor/repos/service
+    baseBranch: main
+    pipeline: service-delivery
+    concurrency: 1
+    systemLabels: [backend, testing]

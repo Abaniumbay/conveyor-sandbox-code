@@ -1,0 +1,31 @@
+# Item, code and CI providers with the shared label scheme. Packaged default: include it
+# with `providers: !include builtin:providers.yaml`, or copy it to change it.
+items:
+  github:
+    type: github
+    webhookPath: /hooks/github
+    autoConfigureWebhook: true
+    labels: &github-labels
+      enrollment: conveyor
+      stageTemplate: "conveyor:{stage}"
+      states:
+        done: conveyor:done
+        rejected: conveyor:reject
+        blocked: conveyor:blocked
+        error: conveyor:error
+        needs-input: conveyor:needs-input
+        needs-intervention: conveyor:needs-intervention
+        waiting: conveyor:waiting
+      metadata:
+        closable: conveyor:closable
+        noSplit: conveyor:no-split
+        orderTemplate: "conveyor:order:{number}"
+  github-poll:
+    type: github
+    autoConfigureWebhook: false
+    labels: *github-labels
+code:
+  github: { type: github }
+ci:
+  actions:
+    type: github-actions

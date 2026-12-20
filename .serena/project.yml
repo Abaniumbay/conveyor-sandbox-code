@@ -1,0 +1,8 @@
+# Serena's settings for this repository. Its index is built where the code is checked out; never commit .serena/cache.
+project_name: conveyor
+languages:
+  - typescript
+encoding: utf-8
+ignore_all_files_in_gitignore: true
+ignored_paths: []
+read_only: false
