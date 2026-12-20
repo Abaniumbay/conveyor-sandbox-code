@@ -8,7 +8,8 @@ import { EXIT } from "../../src/cli/args";
 import { systemd } from "../../src/cli/commands/service";
 import { runCli } from "../../src/cli/main";
 import type { ConveyorConfig } from "../../src/config/load";
-import { createControlHandler, serveControlSocket } from "../../src/control/server";
+import type { ControlSources } from "../../src/app/control-sources";
+import { createControlHandler, serveControlSocket, status } from "../../src/control/server";
 import { ConveyorStore } from "../../src/db/store";
 import { ReviewFindings } from "../../src/db/review-findings";
 import { ConsoleSink, log, type LogRecord } from "../../src/log/logger";
@@ -36,6 +37,7 @@ async function running(options: {
   childCreationTask?: "item.createChild" | "breakdown.createChildren";
   includeChildImplementationStage?: boolean;
   ciRetryRoute?: boolean;
+  sources?: (base: ControlSources) => ControlSources;
 } = {}) {
   const { rollup = false, childCreationStage = "implementation", childCreationTask, includeChildImplementationStage = false, ciRetryRoute = false } = options;
   const stoppedStage = ciRetryRoute ? "ci-gate" : childCreationStage;
@@ -136,10 +138,13 @@ async function running(options: {
   // Most control tests keep admission drained; child-creation retries exercise the scheduler.
   if (!childCreationTask) service.drain("tests");
   const socket = path.join(home, "run/control.sock");
-  const control = await serveControlSocket(socket, createControlHandler(service.controlSources(), {
+  const info = {
     home, config: path.join(home, "config/conveyor.yaml"), logs: path.join(home, "logs"), database: path.join(home, "state/conveyor.sqlite"),
     dashboardUrl: "http://127.0.0.1:7788/", startedAt: "2026-10-06T10:00:00.000Z", supervised: false,
-  }));
+  };
+  const sources = options.sources ? options.sources(service.controlSources()) : service.controlSources();
+  const handler = createControlHandler(sources, info);
+  const control = await serveControlSocket(socket, handler);
   cleanups.push(async () => { await control.stop(); await service.close(); });
   const cli = async (...argv: string[]) => {
     const out: string[] = [];
@@ -147,7 +152,7 @@ async function running(options: {
     const code = await runCli([...argv, "--home", home], { out: (text) => out.push(text), err: (text) => err.push(text), environment: {}, interactive: false });
     return { code, out: out.join("\n"), err: err.join("\n") };
   };
-  return { home, socket, store, config, service, issues, cli, calls };
+  return { home, socket, store, config, service, issues, cli, calls, sources, info, handler };
 }
 
 describe("control socket", () => {
@@ -775,5 +780,114 @@ describe("operating through the CLI", () => {
     expect((await cli("service", "stop", "--drain", "--reason", "apply config change: runners 10")).code).toBe(EXIT.ok);
     expect(service.draining()).toMatchObject({ reason: "apply config change: runners 10" });
     expect((await cli("status")).out).toContain("(apply config change: runners 10)");
+  });
+
+  describe("where running steps run", () => {
+    const WORKERS = { url: "wss://conveyor.example.com/worker", listen: "127.0.0.1:7789" };
+    const activeOn = (...issueIds: string[]) => (base: ControlSources, workers: boolean): ControlSources => ({
+      ...base,
+      config: workers ? { ...base.config, workers: WORKERS } as ControlSources["config"] : base.config,
+      activeWork: () => ({ items: issueIds.map((issueId) => ({ issueId, repositoryId: "app", stageId: "implementation" })), steering: 0 }),
+    });
+    let counter = 0;
+    const enroll = (store: ConveyorStore, name: string) => {
+      counter += 1;
+      store.workers().createEnrollment(name, `hash-${counter}`, "2999-01-01T00:00:00.000Z");
+      return store.workers().join(`hash-${counter}`, `key-${counter}`)!;
+    };
+    const lease = (store: ConveyorStore, workerId: string, jobId: string, itemId: string, stageId = "implementation") =>
+      store.workers().grantLease(workerId, jobId, { repositoryId: "app", itemId, stageId, stepId: "build" })!;
+    const lines = (out: string) => out.split("\n");
+
+    test("a step on a worker ends with ' on <worker>' and --json names the worker (AC-1.1, AC-4.1)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1")(base, true); } });
+      lease(store, enroll(store, "build-box").id, "job-1", "issue-1");
+      const out = (await world.cli("status")).out;
+      expect(lines(out)).toContain("  running app:1 implementation on build-box");
+      expect(out).toContain("Runners: 1 of 2 busy");
+      const json = JSON.parse((await world.cli("status", "--json")).out) as { service: { active: unknown[] } };
+      expect(json.service.active).toEqual([{ item: "app:1", stage: "implementation", on: "build-box" }]);
+    });
+
+    test("each step gets the worker of its own item's lease, in active order (AC-1.2)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1", "issue-2")(base, true); } });
+      const alpha = enroll(store, "alpha");
+      const beta = enroll(store, "beta");
+      lease(store, alpha.id, "j1", "issue-1");
+      lease(store, beta.id, "j2", "issue-2");
+      lease(store, beta.id, "j3", "issue-3");
+      lease(store, alpha.id, "j4", "issue-1", "review");
+      expect(status(world.sources, world.info).active).toEqual([
+        { item: "app:1", stage: "implementation", on: "alpha" },
+        { item: "app:2", stage: "implementation", on: "beta" },
+      ]);
+      const shown = lines((await world.cli("status")).out).filter((line) => line.startsWith("  running"));
+      expect(shown).toEqual(["  running app:1 implementation on alpha", "  running app:2 implementation on beta"]);
+    });
+
+    test("an ended lease does not name its worker (AC-1.3)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1")(base, true); } });
+      const worker = enroll(store, "build-box");
+      store.workers().endLease(worker.id, lease(store, worker.id, "job-1", "issue-1").id, "released");
+      expect(status(world.sources, world.info).active).toEqual([{ item: "app:1", stage: "implementation", on: null }]);
+      expect(lines((await world.cli("status")).out)).toContain("  running app:1 implementation here");
+    });
+
+    test("a step without a worker lease ends with ' here' and --json has on: null (AC-2.1, AC-5.1)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1")(base, true); } });
+      enroll(store, "build-box");
+      expect(lines((await world.cli("status")).out)).toContain("  running app:1 implementation here");
+      const json = JSON.parse((await world.cli("status", "--json")).out) as { service: { active: unknown[] } };
+      expect(json.service.active).toEqual([{ item: "app:1", stage: "implementation", on: null }]);
+      expect(json.service.active[0]).toHaveProperty("on", null);
+    });
+
+    test("a mixed installation labels each step on its own (AC-2.2)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1", "issue-2")(base, true); } });
+      lease(store, enroll(store, "build-box").id, "job-1", "issue-1");
+      const out = lines((await world.cli("status")).out);
+      expect(out).toContain("  running app:1 implementation on build-box");
+      expect(out).toContain("  running app:2 implementation here");
+    });
+
+    test("without a workers endpoint the lines are unchanged even with a lease, and on is null (AC-3.1, AC-5.2)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1")(base, false); } });
+      lease(store, enroll(store, "build-box").id, "job-1", "issue-1");
+      expect(lines((await world.cli("status")).out).filter((line) => line.startsWith("  running"))).toEqual(["  running app:1 implementation"]);
+      const json = JSON.parse((await world.cli("status", "--json")).out) as { service: { active: unknown[] } };
+      expect(json.service.active).toEqual([{ item: "app:1", stage: "implementation", on: null }]);
+    });
+
+    test("the endpoint, not the worker table, decides whether ' here' is shown (AC-3.2)", async () => {
+      const withEndpoint = await running({ sources: (base) => activeOn("issue-1")(base, true) });
+      expect(lines((await withEndpoint.cli("status")).out).filter((line) => line.startsWith("  running"))).toEqual(["  running app:1 implementation here"]);
+      const without = await running({ sources: (base) => activeOn("issue-1")(base, false) });
+      expect(lines((await without.cli("status")).out).filter((line) => line.startsWith("  running"))).toEqual(["  running app:1 implementation"]);
+    });
+
+    test("GET /v1/status returns the same on field as status() (AC-6.1)", async () => {
+      let store!: ConveyorStore;
+      const world = await running({ sources: (base) => { store = base.store as ConveyorStore; return activeOn("issue-1", "issue-2")(base, true); } });
+      lease(store, enroll(store, "build-box").id, "job-1", "issue-1");
+      const body = await (await world.handler(new Request("http://x/v1/status"))).json() as { active: unknown[] };
+      expect(body.active).toEqual([
+        { item: "app:1", stage: "implementation", on: "build-box" },
+        { item: "app:2", stage: "implementation", on: null },
+      ]);
+      expect(body.active).toEqual(status(world.sources, world.info).active);
+    });
+
+    test("with no running work and no workers, active stays empty (AC-6.4)", async () => {
+      const world = await running();
+      const body = await (await world.handler(new Request("http://x/v1/status"))).json() as { active: unknown[]; runners: { busy: number } };
+      expect(body.active).toEqual([]);
+      expect(body.runners.busy).toBe(0);
+    });
   });
 });

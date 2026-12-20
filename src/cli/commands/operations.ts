@@ -31,7 +31,9 @@ interface StatusPayload {
   draining: { since: string; reason: string } | null;
   githubOutage?: { since: string; waiting: number } | null;
   runners: { limit: number; busy: number };
-  active: Array<{ item: string; stage: string }>;
+  active: Array<{ item: string; stage: string; on: string | null }>;
+  /** A `workers` endpoint is configured: running steps are labelled `on <worker>` or `here`. */
+  workers: boolean;
   steering: number;
   stopped: Array<{ item: string; title: string; stage: string | null; state: string | null; reason: string | null }>;
   openQuestions: number;
@@ -127,7 +129,7 @@ export const status: Command = {
         `Logs: ${service.logs}`,
         ...(service.githubOutage && service.githubOutage.waiting > 0 ? [githubOutageLine(service.githubOutage)] : []),
         `Runners: ${service.runners.busy} of ${service.runners.limit} busy${service.steering ? `, ${service.steering} steering run` : ""}`,
-        ...service.active.map((entry) => `  running ${entry.item} ${entry.stage}`),
+        ...service.active.map((entry) => `  running ${entry.item} ${entry.stage}${service.workers ? (entry.on ? ` on ${entry.on}` : " here") : ""}`),
         `Stopped items: ${service.stopped.length}`,
         // The full reason can hold whole CI log excerpts; `conveyor item show` prints it.
         ...service.stopped.map((entry) => `  ${entry.item} ${entry.stage ?? "-"} ${entry.state}: ${entry.reason ? reasonSummary(entry.reason, 200) : entry.title}`),

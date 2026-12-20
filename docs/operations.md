@@ -275,7 +275,7 @@ and the dashboard require a signed-in account.
 ## Day to day
 
 ```sh
-conveyor status                       # versions, paths, dashboard URL, health, capacity, stopped items, disk use
+conveyor status                       # versions, paths, dashboard URL, health, capacity, running steps (with workers: on <worker> or here), stopped items, disk use
 conveyor board                        # every item with its stage and state
 conveyor item show conveyor:90        # its stage, live wait or queue reason, concrete blocker, and recovery actions
 conveyor item history conveyor:90     # stage transitions

@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { rm } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
+
+import type { ControlSources } from "../../src/app/control-sources";
+import { status } from "../../src/control/server";
+import { ConveyorStore } from "../../src/db/store";
+import { shortTemporaryDirectory } from "../support/short-temporary-directory";
 
 import { createOperatorMcpHandler, OPERATOR_MCP_PATH } from "../../src/operator-mcp/server";
 import { defineOperatorTool, type OperatorReadStore } from "../../src/operator-mcp/tool";
@@ -50,6 +57,42 @@ describe("operator MCP endpoint", () => {
       expect((await client.listTools()).tools.map((tool) => tool.name)).toContain("conveyor_status");
       const result = await client.callTool({ name: "conveyor_status", arguments: {} });
       expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toEqual(STATUS);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("conveyor_status carries the same on field as GET /v1/status (AC-6.2)", async () => {
+    const home = await shortTemporaryDirectory("conveyor-mcp-status-");
+    const store = await ConveyorStore.open(path.join(home, "conveyor.sqlite"));
+    stops.push(() => { store.close(); void rm(home, { recursive: true, force: true }); });
+    store.upsertRepository({ id: "app", configName: "app", source: "github", address: "owner/app", folder: home, configHash: "h" });
+    for (const number of [1, 2]) {
+      store.upsertIssue({ id: `issue-${number}`, repositoryId: "app", sourceNumber: number, sourceUrl: `https://example.com/${number}`, title: `Item ${number}`, body: "", sourceState: "open", sourceStateReason: null, labels: [], sourceUpdatedAt: "2026-10-01T00:00:00Z" });
+    }
+    store.workers().createEnrollment("build-box", "hash", "2999-01-01T00:00:00.000Z");
+    const worker = store.workers().join("hash", "key")!;
+    store.workers().grantLease(worker.id, "job-1", { repositoryId: "app", itemId: "issue-1", stageId: "implementation", stepId: "build" });
+    const sources = {
+      store,
+      config: { hash: "h", settings: { artifacts: home, runners: 2 }, workers: { url: "wss://conveyor.example.com/worker", listen: "127.0.0.1:7789" } },
+      activeWork: () => ({ items: ["issue-1", "issue-2"].map((issueId) => ({ issueId, repositoryId: "app", stageId: "implementation" })), steering: 0 }),
+      githubOutage: () => null, isReady: () => true, startupStatus: () => ({ state: "ready" }), draining: () => null,
+    } as unknown as ControlSources;
+    const info = { home, config: "c", logs: "l", database: "d", dashboardUrl: "http://127.0.0.1:7788/", startedAt: "2026-10-06T10:00:00.000Z", supervised: false };
+    const token = newOperatorToken();
+    const url = listen(createOperatorMcpHandler({ facade: { ...facade(), status: () => status(sources, info) } as never, tokenIsActive: (hash) => hash === hashOperatorToken(token) }));
+    const client = new Client({ name: "test", version: "1" });
+    const transport = new StreamableHTTPClientTransport(new URL(OPERATOR_MCP_PATH, url), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
+    await client.connect(transport as Parameters<Client["connect"]>[0]);
+    try {
+      const result = await client.callTool({ name: "conveyor_status", arguments: {} });
+      const active = (JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as { active: unknown[] }).active;
+      expect(active).toEqual([
+        { item: "app:1", stage: "implementation", on: "build-box" },
+        { item: "app:2", stage: "implementation", on: null },
+      ]);
+      expect(active).toEqual(status(sources, info).active);
     } finally {
       await client.close();
     }

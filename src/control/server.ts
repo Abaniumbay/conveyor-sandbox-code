@@ -83,6 +83,14 @@ function githubOutageStatus(sources: ControlSources): { since: string; waiting: 
   return outage ? { since: outage.since, waiting: outage.waitingItems.length } : null;
 }
 
+/** The name of the worker holding the step's active lease; null on the coordinator or without a workers endpoint. */
+function workerOf(sources: ControlSources, item: { issueId: string; stageId: string }): string | null {
+  if (!sources.config.workers) return null;
+  const workers = sources.store.workers();
+  const lease = workers.activeLeases().find((candidate) => candidate.origin?.itemId === item.issueId && candidate.origin.stageId === item.stageId);
+  return lease ? workers.list().find((worker) => worker.id === lease.workerId)?.name ?? null : null;
+}
+
 /** The status payload `GET /v1/status` and the operator MCP `conveyor_status` tool both return. */
 export function status(sources: ControlSources, info: ControlInfo) {
   const work = sources.activeWork();
@@ -99,8 +107,9 @@ export function status(sources: ControlSources, info: ControlInfo) {
     draining: sources.draining(),
     githubOutage: githubOutageStatus(sources),
     runners: { limit: sources.config.settings.runners, busy: work.items.length },
-    active: work.items.map((item) => ({ item: itemReference(sources, item.issueId), stage: item.stageId })),
+    active: work.items.map((item) => ({ item: itemReference(sources, item.issueId), stage: item.stageId, on: workerOf(sources, item) })),
     steering: work.steering,
+    workers: Boolean(sources.config.workers),
     stopped: issues
       .filter((issue) => STOPPED.has(issue.projectedState ?? ""))
       .map((issue) => ({

@@ -66,7 +66,7 @@ async function cliWithEnvironment(environment: NodeJS.ProcessEnv, ...argv: strin
 const reasons: string[] = [];
 
 /** A stand-in for the running service's control socket; like the real one, it refuses an unforced restart while work runs. */
-function controlServer(home: string, state: { active: Array<{ item: string; stage: string }>; startedAt: string; refuseRestart?: boolean }) {
+function controlServer(home: string, state: { active: Array<{ item: string; stage: string; on?: string | null }>; startedAt: string; refuseRestart?: boolean }) {
   const requests: string[] = [];
   reasons.length = 0;
   const server = Bun.serve({
@@ -284,10 +284,12 @@ describe("service lifecycle", () => {
     await cli("service", "install", "--account", "conveyor");
     calls = [];
     await mkdir(path.join(home, "run"), { recursive: true });
-    const requests = controlServer(home, { active: [{ item: "app:1", stage: "implementation" }], startedAt: "before" });
+    const requests = controlServer(home, { active: [{ item: "app:1", stage: "implementation", on: "build-box" }, { item: "app:2", stage: "implementation", on: null }], startedAt: "before" });
     const refused = await cli("service", "stop", "--drain", "--timeout", "1ms");
     expect(refused.code).toBe(EXIT.failure);
-    expect(refused.err).toContain("work is still running after 1ms: app:1 (implementation)");
+    expect(refused.err).toContain("work is still running after 1ms: app:1 (implementation), app:2 (implementation)");
+    expect(refused.err).not.toContain("build-box");
+    expect(refused.err).toContain("Waiting for running work: app:1, app:2...");
     expect(requests).toContain("DELETE /v1/drain");
     expect(calls).toEqual([]);
     const forced = await cli("service", "stop", "--drain", "--timeout", "1ms", "--force");
