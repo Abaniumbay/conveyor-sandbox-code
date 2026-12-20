@@ -35,7 +35,7 @@ async function world() {
     store,
     commands: new CommandBus(store.events()),
     isReady: () => true,
-    startupStatus: () => ({ state: "ready" }),
+    startupStatus: () => ({ state: "ready", repository: null, phase: null }),
     draining: () => null,
     githubOutage: () => null,
     activeWork: () => ({ items: running, steering: 0 }),
